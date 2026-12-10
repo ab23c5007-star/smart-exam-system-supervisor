@@ -1,0 +1,23 @@
+<html lang="en">
+<body>
+  <p class="caption">SMART EXAM SYSTEM / STUDENT PRACTICE</p>
+  <h1>Practice Result</h1>
+  <p><strong>Student:</strong> {{ student_name }}</p>
+  <p><strong>Chapter:</strong> {{ chapter_title }}</p>
+  <p><strong>Completed:</strong> {{ result.completed_at }}</p>
+  {% if result.objective_count %}
+    <p class="score"><strong>{{ result.correct_count }} of {{ result.objective_count }} correct</strong></p>
+    <p>Incorrect answers: {{ result.incorrect_count }}</p>
+  {% else %}
+    <p>No automatically graded questions in this attempt.</p>
+  {% endif %}
+  {% if result.written_count %}<p>Short answers for self-review: {{ result.written_count }} (not graded).</p>{% endif %}
+  <p class="caption">Practice only. Not an official exam grade.</p>
+  {% if result.review %}
+  <h2>Questions to review</h2>
+  {% for item in result.review %}
+    <p><strong>Question {{ item.number }}:</strong> {{ item.location|default:"Review the chapter; exact location not verified." }}</p>
+  {% endfor %}
+  {% endif %}
+</body>
+</html>

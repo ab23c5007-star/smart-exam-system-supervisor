@@ -1,0 +1,98 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Student Practice{% endblock %}
+{% block brand_url %}{% url 'student_dashboard' %}{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'student_dashboard' %}">Student Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.practice-card{margin:14px 0}.practice-card legend{padding-inline:8px;font-weight:740}
+.practice-card label{display:block;padding:7px 3px;cursor:pointer}
+.practice-card input{accent-color:var(--teal);margin-inline-end:7px}
+.practice-card textarea{width:100%;border:1px solid #8fa7b5;border-radius:9px;padding:10px;font:inherit}
+.practice-card .errorlist,.practice-error{color:#903128}
+.practice-answer{margin:6px 0;white-space:pre-wrap}
+.practice-summary{border-left:4px solid var(--teal)}
+.practice-summary .section-head{margin-bottom:12px}
+.score-grid{margin:12px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+.score-grid .score-card{padding:12px 14px;border-radius:12px;background:#e9f8f2;border:1px solid #b7e0d3;color:#115447}
+.score-grid .to-review{background:#fff3df;border-color:#f0d5ac;color:#783c0d}
+.score-grid .written-review{background:#edf4fc;border-color:#cbddef;color:#274e73}
+.score-card dt{font-weight:700;font-size:.88rem}.score-card dd{margin:2px 0 0;font-size:1.45rem;font-weight:800}
+.review-jumps{display:flex;gap:7px;flex-wrap:wrap;list-style:none;padding:0;margin:7px 0 0}
+.review-jumps .btn{padding:6px 11px;min-height:44px}
+.practice-result{scroll-margin-block-start:18px}
+.practice-result:target{outline:3px solid var(--teal);outline-offset:2px}
+.practice-result.needs-review{border-left:4px solid #a85d1e}
+.practice-result.needs-review .eyebrow{color:#834311}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'student_dashboard' %}">&larr; Back to chapters</a>
+<section class="hero" aria-labelledby="practice-title">
+  <p class="eyebrow">Student practice</p>
+  <h1 id="practice-title">{{ chapter.title }}</h1>
+  <p>{% if results %}Review your answers below.{% else %}Answer the questions first, then check your work. No official marks are saved.{% endif %}</p>
+</section>
+{% if results %}
+<section class="section" aria-label="Practice feedback">
+  <section class="card practice-summary" aria-labelledby="practice-summary-title">
+    <p class="eyebrow">Practice feedback</p>
+    <h2 id="practice-summary-title">Result summary</h2>
+    {% if objective_count %}<p>Multiple choice and True / False: <strong>{{ correct_count }} of {{ objective_count }} correct.</strong></p>{% endif %}
+    <dl class="score-grid">
+      {% if objective_count %}
+      <div class="score-card"><dt>Correct answers</dt><dd>{{ correct_count }}</dd></div>
+      <div class="score-card to-review"><dt>Incorrect answers</dt><dd>{{ wrong_question_numbers|length }}</dd></div>
+      {% endif %}
+      {% if written_count %}
+      <div class="score-card written-review"><dt>Short answers for self-review</dt><dd>{{ written_count }}</dd></div>
+      {% endif %}
+    </dl>
+    {% if wrong_question_numbers %}
+    <nav aria-label="Go to incorrect answers">
+      <h3>Questions to review</h3>
+      <ul class="review-jumps">
+        {% for number in wrong_question_numbers %}<li><a class="btn secondary" href="#answer-review-{{ number }}">Question {{ number }}</a></li>{% endfor %}
+      </ul>
+    </nav>
+    {% elif objective_count %}
+    <p class="hint">All automatically checked answers are correct.</p>
+    {% endif %}
+    {% if written_count %}<p class="hint">Short answers are for self-review and are not automatically graded.</p>{% endif %}
+    {% if report_token %}
+    <div class="row">
+      <a class="btn primary" href="{% url 'download_student_practice_result' chapter.pk report_token %}">Download Result (PDF)</a>
+      <a class="btn secondary" href="{% url 'latest_student_practice_result' %}">View latest result</a>
+    </div>
+    {% endif %}
+  </section>
+  {% for result in results %}
+    <article id="answer-review-{{ forloop.counter }}" tabindex="-1" class="card practice-card practice-result{% if not result.written and not result.correct %} needs-review{% endif %}">
+      <p class="eyebrow">{% if result.written %}Compare your answer{% elif result.correct %}Correct{% else %}Incorrect{% endif %}</p>
+      <h3>{{ forloop.counter }}. {{ result.question }}</h3>
+      <p class="practice-answer"><strong>Your answer:</strong> {{ result.chosen }}</p>
+      <p class="practice-answer"><strong>{% if result.written %}Model answer{% else %}Correct answer{% endif %}:</strong> {{ result.answer }}</p>
+      {% if result.correction %}<p>{{ result.correction }}</p>{% endif %}
+      {% if not result.written and not result.correct %}
+      <p class="hint">Review chapter: {{ chapter.title }}. {% if result.review_location %}<strong>{{ result.review_location }}</strong>.{% else %}Exact location could not be verified in the file.{% endif %}</p>
+      {% endif %}
+    </article>
+  {% endfor %}
+  <a class="btn primary" href="{% url 'student_practice' chapter.pk %}">Try this chapter again</a>
+</section>
+{% else %}
+<form class="section" method="post" aria-label="Practice answers">
+  {% csrf_token %}
+  {{ form.snapshot }}
+  {% if form.errors %}<div class="card feedback alert practice-error" role="alert"><p>Review the highlighted fields or reload if the questions changed.</p>{{ form.snapshot.errors }}{{ form.non_field_errors }}</div>{% endif %}
+  {% for row in rows %}
+  <fieldset class="card practice-card">
+    <legend>{{ forloop.counter }}. {{ row.field.label }}</legend>
+    <p class="eyebrow">{{ row.kind }}</p>
+    {% if row.field.widget_type == "textarea" %}<label for="{{ row.field.id_for_label }}">Your answer</label>{% endif %}
+    {{ row.field }}{{ row.field.errors }}
+  </fieldset>
+  {% endfor %}
+  <button class="btn primary" type="submit">Check answers</button>
+</form>
+{% endif %}
+{% endblock %}

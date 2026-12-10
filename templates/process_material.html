@@ -1,0 +1,70 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Processed Course Material{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.process-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.process-metric{padding:16px 18px;border:1px solid #ccdeef;border-radius:13px;background:#edf5ff;color:#244f73}
+.process-metric:nth-child(2){background:#eaf8f4;border-color:#bedfd6;color:#075950}
+.process-metric:nth-child(3){background:#f0effc;border-color:#dad7f2;color:#453a76}
+.process-metric dt{font-size:.88rem;font-weight:720}
+.process-metric dd{font-size:clamp(1.12rem,2.6vw,1.62rem);font-weight:800;margin:3px 0 0;line-height:1.22}
+.process-metric .partial{color:#85400e}
+.chunk-list{display:grid;gap:11px}
+.process-chunk{border:1px solid #cbdde8;border-radius:13px;overflow:hidden;background:#fff}
+.process-chunk summary{cursor:pointer;display:flex;gap:12px;align-items:center;padding:14px 16px;background:#f3f8fd;font-weight:750;list-style:none}
+.process-chunk summary::-webkit-details-marker{display:none}
+.process-chunk summary::after{content:'+';margin-inline-start:auto;color:var(--teal);font-size:1.22rem;line-height:1}
+.process-chunk[open] summary::after{content:'−'}
+.process-chunk summary:hover,.process-chunk[open] summary{background:#def3ed}
+.process-chunk summary:focus-visible{outline:3px solid #0c887b;outline-offset:-3px}
+.chunk-index{display:grid;place-items:center;min-width:35px;height:35px;padding-inline:6px;border-radius:8px;background:var(--teal);color:#fff;font-size:.8rem}
+.process-text{border-top:1px solid var(--line);padding:16px 18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:370px;overflow:auto}
+.process-full{margin-top:16px}
+.process-full summary{background:#eef4fb}
+@media(max-width:600px){.process-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.process-metric:last-child{grid-column:1/-1}}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>
+<section class="hero" aria-labelledby="process-title">
+    <p class="eyebrow">02 &middot; Lecture processing</p>
+    <h1 id="process-title">Processed Course Material</h1>
+    <p>Material: <strong>{{ material.title }}</strong></p>
+</section>
+{% if error %}
+<div class="section card feedback alert" role="alert"><strong>Processing could not be completed</strong><p>{{ error }}</p></div>
+{% endif %}
+<section class="section card" aria-labelledby="summary-title">
+    <h2 id="summary-title">Processing summary</h2>
+    <dl class="process-metrics">
+        <div class="process-metric"><dt>Total Text Chunks</dt><dd>{{ chunks|length }}</dd></div>
+        <div class="process-metric"><dt>Saved Chunks</dt><dd>{{ saved_count }}</dd></div>
+        <div class="process-metric"><dt>Embedding Status</dt>
+            <dd{% if not saved_count or saved_count < chunks|length %} class="partial"{% endif %}>{% if saved_count == 0 %}No Data Saved{% elif saved_count < chunks|length %}Partially Saved{% else %}Completed{% endif %}</dd>
+        </div>
+    </dl>
+</section>
+<section class="section card" aria-labelledby="chunks-title">
+    <div class="section-head">
+        <div><p class="eyebrow">Lecture text</p><h2 id="chunks-title">Text Chunks</h2><p class="muted">Open a chunk to read the extracted passage.</p></div>
+    </div>
+    <div class="chunk-list">
+        {% for chunk in chunks %}
+        <details class="process-chunk">
+            <summary><span class="chunk-index" aria-hidden="true">{{ forloop.counter }}</span><span>Chunk {{ forloop.counter }}</span></summary>
+            <div class="process-text">{{ chunk }}</div>
+        </details>
+        {% empty %}
+        <p class="muted">No text chunks available.</p>
+        {% endfor %}
+    </div>
+    {% if extracted_text %}
+    <details class="process-chunk process-full">
+        <summary>View Full Extracted Text</summary>
+        <div class="process-text">{{ extracted_text }}</div>
+    </details>
+    {% endif %}
+</section>
+<div class="section row"><a class="btn secondary" href="{% url 'teacher_dashboard' %}">Back to Dashboard</a></div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Add {{ section_title }} Question{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.manual-form{max-width:760px}.manual-form .field{margin-bottom:10px}
+.manual-form textarea,.manual-form select{width:100%;border:1px solid #97adbb;border-radius:8px;padding:9px;font:inherit;background:#fff;color:var(--ink)}
+.manual-form textarea{resize:vertical}.manual-form .errorlist{color:#8b3025;margin:0;padding-inline-start:18px}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'review_questions' material.pk %}#marks-allocation">&larr; Back to Review Questions</a>
+<section class="hero">
+    <p class="eyebrow">Teacher workspace / Manual question</p>
+    <h1>Add {{ section_title }} Question</h1>
+    <p>{{ material.title }}. Write a question based on this lecture. It will be saved as a draft for review.</p>
+</section>
+<form class="section card manual-form" method="post" aria-label="New manual question">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+    {% endfor %}
+    <button class="btn primary" type="submit">Save as Draft</button>
+</form>
+{% endblock %}

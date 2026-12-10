@@ -1,0 +1,24 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Delete Lecture{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.delete-confirm{max-width:690px}.delete-confirm p{margin-top:10px}.delete-confirm .row{margin-top:20px}
+.danger-button{background:#a12c23;color:#fff}.danger-button:hover{background:#792019}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_dashboard' %}#course-materials">&larr; Back to Course Materials</a>
+<section class="section card feedback alert delete-confirm" aria-labelledby="delete-title">
+    <p class="eyebrow">Course Materials</p>
+    <h1 id="delete-title">Delete this lecture?</h1>
+    <p><strong>{{ material.title }}</strong></p>
+    <p>This permanently removes the lecture from the site, along with its uploaded copy, indexed chunks, {{ question_count }} saved question{{ question_count|pluralize }}, and exam settings and marks.</p>
+    <p>Files already downloaded to your device will not be changed.</p>
+    <form method="post" action="{% url 'delete_course_material' material.pk %}" class="row">
+        {% csrf_token %}
+        <a class="btn secondary" href="{% url 'teacher_dashboard' %}#course-materials">Cancel</a>
+        <button class="btn danger-button" name="confirm" value="delete" type="submit">Delete Lecture Permanently</button>
+    </form>
+</section>
+{% endblock %}

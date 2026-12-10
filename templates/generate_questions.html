@@ -1,0 +1,128 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Generate Questions{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.batch-group{margin:22px 0}.batch-question{display:block;border:1px solid var(--line);border-radius:11px;margin-top:10px;padding:13px;overflow-wrap:anywhere}
+.batch-question label{display:flex;align-items:baseline;gap:9px;font-weight:750}.batch-question input{accent-color:var(--teal)}
+.batch-question li{margin-top:4px}.key-line{margin-top:5px}
+#generation-summary{display:flex;gap:8px 20px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:10px 0;background:#f0fdfa;color:#134e4a}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_dashboard' %}">← Back to Dashboard</a>
+<section class="hero" aria-labelledby="page-title">
+    <p class="eyebrow">Assessment studio</p>
+    <h1 id="page-title">Generate Questions</h1>
+    <p>Source material: <strong>{{ material.title }}</strong>{% if source_filename %}<br><small>{{ source_filename }}</small>{% endif %}</p>
+</section>
+
+<section class="section card" aria-labelledby="settings-title">
+    <p class="eyebrow">01 · Configure</p>
+    <h2 id="settings-title">Choose question counts</h2>
+    <p class="muted" id="count-help">Request 0–20 questions per type. Use 0 to skip a type.</p>
+    <form method="post" id="generate-form">
+        {% csrf_token %}
+        <div class="fields">
+            <div class="field">
+                <label for="mcq_count">Multiple choice</label>
+                <span>One correct option</span>
+                <input type="number" id="mcq_count" name="mcq_count" min="0" max="20" step="1" value="{{ request.POST.mcq_count|default:'1' }}" aria-describedby="count-help" required>
+            </div>
+            <div class="field">
+                <label for="tf_count">True / false</label>
+                <span>Check a statement</span>
+                <input type="number" id="tf_count" name="tf_count" min="0" max="20" step="1" value="{{ request.POST.tf_count|default:'0' }}" aria-describedby="count-help" required>
+            </div>
+            <div class="field">
+                <label for="essay_count">Short answer / Essay</label>
+                <span>Give a brief answer based on the lecture</span>
+                <input type="number" id="essay_count" name="essay_count" min="0" max="20" step="1" value="{{ request.POST.essay_count|default:'0' }}" aria-describedby="count-help" required>
+            </div>
+        </div>
+        <div class="row">
+            <button class="btn primary" type="submit" id="generate-button">Generate Questions</button>
+            <span class="hint" id="timing-hint">Previously saved matches for this lecture are skipped. Save drafts to exclude them from later runs.</span>
+            <span class="hint" id="working-status" role="status" hidden>Generating from your course material. Keep this page open.</span>
+        </div>
+    </form>
+</section>
+
+{% for notice in messages %}
+<div class="section card feedback" role="status">{{ notice }}</div>
+{% endfor %}
+{% if message %}
+<div class="section card feedback{% if not generated_question %} alert{% endif %}" role="status">
+    <h3>Generation status</h3><p>{{ message }}</p>
+</div>
+{% endif %}
+<section class="section card{% if not generated_question %} empty{% endif %}" aria-labelledby="results-title">
+    <p class="eyebrow">02 · Review</p>
+    <h2 id="results-title">Question Drafts</h2>
+    {% if generated_question %}
+        <div id="generation-summary">
+            <strong>New drafts: {{ new_draft_count }}</strong>
+            <span>Previously saved matches skipped: {{ previously_saved_count }}</span>
+        </div>
+        {% if has_draft_items %}
+            <p class="muted">Check every question, answer, and option against the lecture before using it in an exam.</p>
+        {% else %}
+            <p>No new questions met the checks for the selected types. Saved questions are still available in Review Questions.</p>
+        {% endif %}
+        <form method="post" action="{% url 'save_generated_drafts' material.pk %}" id="draft-output">
+            {% csrf_token %}
+            {% for group in draft_groups %}
+            <section class="batch-group">
+                <h3>{{ group.title }}</h3>
+                <p class="hint">{{ group.items|length }} of {{ group.wanted }} requested new questions.</p>
+                {% if not group.items %}
+                    <p class="hint">No new questions of this type met the checks for this lecture.</p>
+                {% elif group.items|length < group.wanted %}
+                    <p class="hint">Only the usable new drafts are shown. No questions were added to fill the gap.</p>
+                {% endif %}
+                {% for item in group.items %}
+                <article class="batch-question">
+                    <label><input type="checkbox" name="draft_tokens" value="{{ item.save_token }}" checked> {{ item.question }}</label>
+                    {% if item.options %}<ol type="A">{% for option in item.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
+                    <p class="key-line"><strong>Answer:</strong> {{ item.answer }}</p>
+                    {% if item.correction %}<p><strong>Correction:</strong> {{ item.correction }}</p>{% endif %}
+                </article>
+                {% endfor %}
+            </section>
+            {% endfor %}
+            <div class="row">
+                {% if has_draft_items %}<button class="btn primary" type="submit">Save selected drafts</button>{% endif %}
+                <a class="btn secondary" href="{% url 'review_questions' material.pk %}">Review Questions</a>
+            </div>
+        </form>
+    {% else %}
+        <p>Generated questions will appear here. Review the drafts before using them in an exam.</p>
+    {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+    const form = document.getElementById('generate-form');
+    const button = document.getElementById('generate-button');
+    const status = document.getElementById('working-status');
+    const hint = document.getElementById('timing-hint');
+    let running = false;
+    form.addEventListener('submit', (event) => {
+        if (running) { event.preventDefault(); return; }
+        running = true;
+        button.disabled = true;
+        button.textContent = 'Generating…';
+        hint.hidden = true;
+        status.hidden = false;
+    });
+    window.addEventListener('pageshow', () => {
+        running = false;
+        button.disabled = false;
+        button.textContent = 'Generate Questions';
+        hint.hidden = false;
+        status.hidden = true;
+    });
+})();
+</script>
+{% endblock %}

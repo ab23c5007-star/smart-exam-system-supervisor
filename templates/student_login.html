@@ -1,0 +1,10 @@
+{% extends "teacher_login.html" %}
+{% block title %}Student Login{% endblock %}
+{% block brand_url %}{% url 'student_login' %}{% endblock %}
+{% block workspace_name %}Student workspace{% endblock %}
+{% block welcome_heading %}Welcome to your student workspace{% endblock %}
+{% block welcome_text %}Sign in to open your student dashboard.{% endblock %}
+{% block login_title %}Student Login{% endblock %}
+{% block login_hint %}Use your student username and password. No exam code is needed for practice.{% endblock %}
+{% block login_action %}{% url 'student_login' %}{% endblock %}
+{% block role_switch %}Are you a teacher? <a href="{% url 'teacher_login' %}">Teacher Login</a>{% endblock %}

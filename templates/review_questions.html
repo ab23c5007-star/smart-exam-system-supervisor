@@ -1,0 +1,211 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Review Questions{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.exam-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:10px;margin:14px 0}
+.exam-fields .errorlist{color:#8b3025;margin:0;padding-inline-start:18px;font-size:.9rem}
+.marks-group{border:1px solid var(--line);border-radius:12px;margin:12px 0;padding:12px}
+.marks-group legend{font-weight:750;padding:0 6px}
+.mark-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,100px);gap:9px;align-items:center;padding:7px 0}
+.mark-row input{width:100%;min-height:44px;padding:7px;border:1px solid #97adbb;border-radius:8px;background:#fff;font:inherit}
+.mark-row .errorlist,.marks-form .errorlist{color:#8b3025;padding-inline-start:18px}.mark-row .errorlist{grid-column:1/-1}
+.exam-exports{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.review-list{display:grid;gap:16px;padding:0;margin:16px 0;list-style:none}
+.review-card{border-left:4px solid #8aafa9;overflow-wrap:anywhere;scroll-margin-top:16px}
+.review-card.approved{border-left-color:#087567}.review-card.excluded{border-left-color:#b37036}
+.badge.excluded{background:#fcebdc;color:#7a3e15}.badge.draft{background:#e4edf4;color:#23475c}
+.review-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.answer-text{white-space:pre-wrap;margin-top:4px}.review-actions{margin-top:12px}
+.review-details{margin-top:13px}.review-details summary{color:var(--teal);font-weight:750;cursor:pointer;padding:6px 0}
+.edit-form{display:grid;gap:8px;padding:12px 0}
+.edit-form textarea{width:100%;padding:9px;border:1px solid #97adbb;border-radius:8px;background:#fff;color:var(--ink);font:inherit;resize:vertical}
+.edit-form label{font-weight:700}.edit-form button{justify-self:start}
+.review-message{margin-top:14px;padding:10px 13px;border-radius:9px;background:#e0f2ec;color:#134f48}
+.review-message.error{background:#fff0e9;color:#7b3020}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'semantic_search' material.pk %}#saved-drafts">&larr; Back to Semantic Search</a>
+<section class="hero" aria-labelledby="review-title">
+  <p class="eyebrow">Teacher workspace / Question review</p>
+  <h1 id="review-title">Review Questions</h1>
+  <p><strong>{{ material.title }}</strong></p>
+  <p>Compare each question with its source before approving it. Excluding a question does not delete it.</p>
+</section>
+{% for message in messages %}<p class="review-message {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+<section class="card section" id="practice-access" aria-labelledby="practice-access-title">
+  <p class="eyebrow">Student practice</p>
+  <h2 id="practice-access-title">Practice access</h2>
+  <p class="muted">Only students assigned below can open this chapter in practice, and only questions shared for practice are visible.</p>
+  <form class="row review-actions" method="post" action="{% url 'update_practice_access' material.pk %}">
+    {% csrf_token %}
+    <label for="practice-username">Student username</label>
+    <input id="practice-username" name="username" type="text" maxlength="150" required>
+    <button class="btn primary" name="action" value="add">Grant practice access</button>
+  </form>
+  {% if practice_students %}
+  <ul>
+  {% for student in practice_students %}
+    <li><form class="row" method="post" action="{% url 'update_practice_access' material.pk %}">
+      {% csrf_token %}
+      <strong>{{ student.username }}</strong>
+      <input type="hidden" name="student_id" value="{{ student.pk }}">
+      <button class="btn secondary" name="action" value="remove" aria-label="Remove practice access for {{ student.username }}">Remove access</button>
+    </form></li>
+  {% endfor %}
+  </ul>
+  {% else %}
+    <p class="hint review-actions">No students assigned to this chapter yet.</p>
+  {% endif %}
+</section>
+<section class="card section" aria-labelledby="review-export">
+  <p class="eyebrow">Print or share</p>
+  <h2 id="review-export">Exam Details &amp; Word Export</h2>
+  <p class="muted">Enter the official subject and instructor names. Both Word copies use these saved details, not the uploaded filename.</p>
+  <form method="post" action="{% url 'save_exam_print_settings' material.pk %}#review-export">
+    {% csrf_token %}
+    {{ exam_form.non_field_errors }}
+    <div class="exam-fields">
+      {% for field in exam_form %}
+        <div class="field">
+          {{ field.label_tag }}
+          {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn primary">Save Exam Details</button>
+  </form>
+  {% if exam_settings %}
+  <div class="exam-exports" id="marks-allocation">
+    <h3>Marks per Question</h3>
+    <p class="muted">Set the marks for each approved question. Section totals update when saved.</p>
+    <form class="marks-form" method="post" action="{% url 'save_exam_marks' material.pk %}#marks-allocation">
+      {% csrf_token %}
+      {{ marks_form.non_field_errors }}
+      {% for kind, title, rows, subtotal in marks_groups %}
+        <fieldset class="marks-group">
+          <legend>{{ title }}: {{ subtotal }} marks saved</legend>
+          {% for number, draft, field in rows %}
+            <div class="mark-row">
+              <label for="{{ field.id_for_label }}">{{ number }}. {{ draft.question }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% empty %}
+            <p class="hint">No approved {{ title }} questions for this lecture. Approve an existing draft or add a question first.</p>
+            <div class="row review-actions">
+              <a class="btn secondary" href="#saved-questions">Review saved questions</a>
+              <a class="btn secondary" href="{% url 'generate_questions' material.pk %}">Generate Questions</a>
+            </div>
+          {% endfor %}
+          <div class="row review-actions">
+            <a class="btn secondary" href="{% url 'add_manual_question' material.pk kind %}">Add {{ title }} question</a>
+          </div>
+        </fieldset>
+      {% endfor %}
+      <p><strong>Marks saved: {{ assigned_marks }} / {{ exam_settings.total_marks }}</strong></p>
+      {% if remaining_marks %}<p class="hint">Marks remaining: {{ remaining_marks }}</p>{% endif %}
+      {% if excess_marks %}<p class="hint">Above exam total by: {{ excess_marks }} marks</p>{% endif %}
+      {% if marks_issue %}<p class="hint">{{ marks_issue }}</p>{% endif %}
+      {% if approved_count %}<button class="btn primary" type="submit">Save Marks</button>{% endif %}
+    </form>
+  </div>
+  {% endif %}
+  <div class="exam-exports">
+  {% if not exam_settings %}
+    <p class="muted">Save the exam details to enable Word downloads once questions are approved.</p>
+  {% elif approved_count and not marks_issue %}
+    <p class="muted">{{ approved_count }} approved question{{ approved_count|pluralize }} from this lecture. Re-download both files after changing the details, marks, or approved questions.</p>
+    <div class="row review-actions">
+      <a class="btn primary" href="{% url 'export_review_docx' material.pk 'questions' %}">Student Copy: Questions Only (.docx)</a>
+      <a class="btn secondary" href="{% url 'export_review_docx' material.pk 'answer-key' %}">Teacher Copy: Questions &amp; Answers (.docx)</a>
+    </div>
+  {% elif approved_count %}
+    <p class="muted">Word downloads appear once each question has marks and the sum matches the exam total.</p>
+  {% else %}
+    <p class="muted">Approve at least one question to download it.</p>
+  {% endif %}
+  </div>
+</section>
+{% if exam_settings %}<a class="btn secondary section" href="#marks-allocation">Back to Marks per Question</a>{% endif %}
+<ul class="review-list" id="saved-questions" aria-label="Saved questions">
+{% for draft in drafts %}
+  <li class="card review-card {{ draft.status }}" id="draft-{{ draft.pk }}">
+    <div class="review-heading"><h2>{{ draft.question }}</h2><span class="badge {{ draft.status }}">{{ draft.get_status_display }}</span></div>
+    <p class="eyebrow">{{ draft.get_kind_display }}</p>
+    {% if draft.shared_for_practice %}<p class="hint">Shared for practice with assigned students.</p>{% endif %}
+    {% if draft.options %}<ol type="A">{% for option in draft.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
+    <p class="eyebrow">Answer</p>
+    <p class="answer-text">{% if draft.answer_key %}{{ draft.answer_key }}. {% endif %}{{ draft.answer }}</p>
+    {% if draft.correction %}<p><strong>Correction:</strong> {{ draft.correction }}</p>{% endif %}
+    {% if draft.source_excerpt %}
+      <details class="review-details">
+        <summary>Source chunk</summary>
+        <div class="output">{{ draft.source_excerpt }}</div>
+      </details>
+    {% else %}
+      <p class="hint">Source lecture: {{ material.title }}. Verify this draft against the lecture.</p>
+    {% endif %}
+    <details class="review-details">
+      <summary>Edit question and answer</summary>
+      <form class="edit-form" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+        {% csrf_token %}
+        <label for="question-{{ draft.pk }}">Question</label>
+        <textarea id="question-{{ draft.pk }}" name="question" rows="2" maxlength="2000" required>{{ draft.question }}</textarea>
+        {% if draft.kind == "mcq" %}
+          {% for option in draft.options %}
+            <label for="option-{{ draft.pk }}-{{ forloop.counter }}">Option {% cycle 'A' 'B' 'C' 'D' as letter %}</label>
+            <textarea id="option-{{ draft.pk }}-{{ forloop.counter }}" name="option_{{ letter }}" rows="2" maxlength="2000" required>{{ option }}</textarea>
+          {% endfor %}
+          <label for="answer-{{ draft.pk }}">Correct option</label>
+          <select id="answer-{{ draft.pk }}" name="answer" required>
+            {% for letter in 'ABCD' %}<option value="{{ letter }}"{% if draft.answer_key == letter %} selected{% endif %}>{{ letter }}</option>{% endfor %}
+          </select>
+        {% elif draft.kind == "true_false" %}
+          <label for="answer-{{ draft.pk }}">Answer</label>
+          <select id="answer-{{ draft.pk }}" name="answer" required>
+            <option value="True"{% if draft.answer == 'True' %} selected{% endif %}>True</option>
+            <option value="False"{% if draft.answer == 'False' %} selected{% endif %}>False</option>
+          </select>
+          <label for="correction-{{ draft.pk }}">Correction (for a false statement)</label>
+          <textarea id="correction-{{ draft.pk }}" name="correction" rows="2" maxlength="8000">{{ draft.correction }}</textarea>
+        {% else %}
+          <label for="answer-{{ draft.pk }}">Answer</label>
+          <textarea id="answer-{{ draft.pk }}" name="answer" rows="3" maxlength="8000" required>{{ draft.answer }}</textarea>
+        {% endif %}
+        <p class="hint">Editing returns the question to Draft. Its original source stays unchanged.</p>
+        <button class="btn primary" name="action" value="edit">Save changes</button>
+      </form>
+    </details>
+    <form class="row review-actions" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+      {% csrf_token %}
+      {% if draft.status == "draft" %}
+        <button class="btn primary" name="action" value="approve">Approve</button>
+      {% else %}
+        <button class="btn secondary" name="action" value="restore">Return to draft</button>
+      {% endif %}
+      {% if draft.status != "excluded" %}<button class="btn secondary" name="action" value="exclude">Exclude</button>{% endif %}
+    </form>
+    {% if draft.status == "approved" %}
+    <form class="row review-actions" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+      {% csrf_token %}
+      {% if draft.shared_for_practice %}
+        <button class="btn secondary" name="action" value="unshare_practice">Remove from student practice</button>
+      {% else %}
+        <button class="btn secondary" name="action" value="share_practice">Share for student practice</button>
+        <span class="hint">Assigned students can see this question and review its answer after submitting. Do not share private exam questions.</span>
+      {% endif %}
+    </form>
+    {% endif %}
+  </li>
+{% empty %}
+  <li class="card empty">
+    <h2>No saved questions yet</h2>
+    <p>Save a question from Semantic Search or Generate Questions, then come back to review it.</p>
+    <a class="btn primary" href="{% url 'semantic_search' material.pk %}">Search this lecture</a>
+  </li>
+{% endfor %}
+</ul>
+{% endblock %}

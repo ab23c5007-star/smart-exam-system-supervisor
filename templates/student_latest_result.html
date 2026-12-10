@@ -1,0 +1,42 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Practice Result{% endblock %}
+{% block brand_url %}{% url 'student_dashboard' %}{% endblock %}
+{% block extra_styles %}
+<style>
+.latest-report{max-width:730px}.latest-report p{margin:8px 0}.latest-report .row{margin-top:18px}
+@media print{
+    .topbar,.skip,.no-print{display:none!important}
+    body, .latest-report{background:#fff;color:#000}
+    main.shell{padding:0;width:100%}.latest-report{max-width:none;border:0;box-shadow:none}
+}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb no-print" href="{% url 'student_dashboard' %}">&larr; Back to chapters</a>
+<article class="section card latest-report">
+    <p class="eyebrow">Student practice</p>
+    <h1>Practice Result</h1>
+    <p><strong>Student:</strong> {{ request.user.username }}</p>
+    <p><strong>Chapter:</strong> {{ chapter.title }}</p>
+    <p><strong>Completed:</strong> {{ result.completed_at }}</p>
+    {% if result.objective_count %}
+        <p><strong>{{ result.correct_count }} of {{ result.objective_count }} correct</strong></p>
+        <p>Incorrect answers: {{ result.incorrect_count }}</p>
+    {% endif %}
+    {% if result.written_count %}<p>Short answers for self-review: {{ result.written_count }} (not graded).</p>{% endif %}
+    <p class="hint">Practice only. Not an official exam grade.</p>
+    {% if result.review %}
+    <h2>Questions to review</h2>
+    <ul>{% for item in result.review %}
+        <li>Question {{ item.number }}: {{ item.location|default:"Review the chapter; exact location not verified." }}</li>
+    {% endfor %}</ul>
+    {% endif %}
+    <div class="row no-print">
+        <a class="btn primary" target="_blank" rel="noopener" href="{% url 'download_student_practice_result' chapter.pk report_token %}?view=inline">Open PDF in browser</a>
+        <button class="btn secondary" type="button" id="print-result">Print result</button>
+    </div>
+</article>
+{% endblock %}
+{% block scripts %}
+<script>document.getElementById('print-result').addEventListener('click', () => window.print());</script>
+{% endblock %}

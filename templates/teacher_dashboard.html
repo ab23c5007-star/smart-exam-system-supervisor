@@ -1,0 +1,49 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Teacher Dashboard{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_login' %}">Teacher login</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.material .delete-link{align-self:flex-start;color:#8a3027;font-size:.88rem;font-weight:700;margin-top:4px}
+.material .delete-link:hover{color:#651b14}
+</style>
+{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="page-title">
+    <p class="eyebrow">Teacher workspace</p>
+    <h1 id="page-title">Teacher Dashboard</h1>
+    <p>Welcome, {{ request.user.username }}. Upload your lectures, explore the content, and draft questions for your next assessment.</p>
+    <a class="btn" href="{% url 'upload_material' %}"><span aria-hidden="true">＋</span> Upload Course Material</a>
+</section>
+{% for message in messages %}<div class="section card feedback{% if message.level >= 30 %} alert{% endif %}" role="status">{{ message }}</div>{% endfor %}
+<section class="section" aria-labelledby="library-title" id="course-materials">
+    <div class="section-head">
+        <div><p class="eyebrow">Your library</p><h2 id="library-title">Course Materials</h2><p>Choose a material to process, search, or use for question generation.</p></div>
+        {% if materials %}<span class="badge">{{ materials|length }} uploaded</span>{% endif %}
+    </div>
+    {% if materials %}
+    <div class="grid">
+        {% for material in materials %}
+        <article class="card material">
+            <span class="badge">Course material</span>
+            <h3>{{ material.title }}</h3>
+            <p class="muted">{{ material.file.name }}</p>
+            <p class="muted"><time datetime="{{ material.uploaded_at|date:'c' }}">Uploaded {{ material.uploaded_at|date:"M j, Y" }}</time></p>
+            <div class="actions">
+                <a class="btn primary" href="{% url 'generate_questions' material.id %}" aria-label="Generate questions for {{ material.title }}">Generate Questions</a>
+                <a class="btn secondary" href="{% url 'process_material' material.id %}" aria-label="Process {{ material.title }}">Process</a>
+                <a class="btn secondary" href="{% url 'semantic_search' material.id %}" aria-label="Search {{ material.title }}">Semantic Search</a>
+                <a class="btn secondary" href="{% url 'review_questions' material.id %}" aria-label="Review questions for {{ material.title }}">Review Questions</a>
+            </div>
+            <a class="delete-link" href="{% url 'delete_course_material' material.id %}" aria-label="Delete {{ material.title }}">Delete Lecture</a>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="card empty">
+        <h3>No materials yet</h3>
+        <p>Upload a PDF, Word document, or PowerPoint file to start creating questions from your own teaching material.</p>
+        <a class="btn secondary" href="{% url 'upload_material' %}">Upload your first material</a>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

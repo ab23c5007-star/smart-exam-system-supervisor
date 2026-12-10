@@ -1,0 +1,64 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Upload Course Material{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.upload-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;align-items:start}
+.upload-form .field{margin-top:12px;background:#fff}
+.upload-form .field input{margin-top:0}
+.upload-form .file-field{background:#eefaf7;border:1px dashed #72aaa0}
+.upload-form input[type=file]{min-height:50px;padding:0;background:transparent;border:0;font-size:.91rem}
+.upload-form input::file-selector-button{border:0;border-radius:8px;background:var(--teal);color:#fff;padding:12px;margin:4px 10px 4px 4px;font:inherit;font-weight:700;cursor:pointer}
+.upload-form input::file-selector-button:hover{background:var(--teal-dark)}
+.upload-form .row{margin-top:18px}
+.upload-note{background:linear-gradient(155deg,#ecf4ff,#f1faf7);border-color:#cbdced}
+.upload-formats{display:grid;gap:10px;margin:16px 0}
+.upload-format{display:flex;align-items:center;gap:12px;font-size:.92rem}
+.format-label{min-width:58px;text-align:center;border-radius:7px;padding:4px 7px;font-weight:780;background:#deecfb;color:#1d4b76}
+.format-label.pdf{background:#fde9eb;color:#8e2636}.format-label.pptx{background:#ffedd9;color:#88431e}
+@media(max-width:740px){.upload-layout{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>
+<section class="hero" aria-labelledby="upload-title">
+    <p class="eyebrow">01 &middot; Course material</p>
+    <h1 id="upload-title">Upload Course Material</h1>
+    <p>Add a lecture to your workspace. After uploading, select <strong>Process</strong> on the dashboard to review its text chunks.</p>
+</section>
+{% if error %}
+<div class="section card feedback alert" role="alert"><strong>Upload could not be completed</strong><p>{{ error }}</p></div>
+{% endif %}
+{% for notice in messages %}
+<div class="section card feedback" role="status"><strong>{{ notice }}</strong><p><a href="{% url 'teacher_dashboard' %}#course-materials">Go to My Course Materials on the dashboard</a></p></div>
+{% endfor %}
+<div class="section upload-layout">
+    <section class="card" aria-labelledby="upload-form-title">
+        <h2 id="upload-form-title">Lecture details</h2>
+        <p class="muted">Add one lecture file at a time.</p>
+        <form class="upload-form" method="post" action="{% url 'upload_material' %}" enctype="multipart/form-data">
+            {% csrf_token %}
+            <div class="field">
+                <label for="material-title">Course Material Title</label>
+                <input id="material-title" type="text" name="title" value="{% if error %}{{ request.POST.title }}{% endif %}" placeholder="Example: Information Retrieval, Lecture 2" required>
+            </div>
+            <div class="field file-field">
+                <label for="material-file">Select Course File</label>
+                <input id="material-file" type="file" name="file" accept=".pdf,.docx,.pptx" aria-describedby="file-help" required>
+                <p class="hint" id="file-help">PDF, DOCX, or PPTX. Maximum file size: 20 MB.</p>
+            </div>
+            <div class="row"><button class="btn primary" type="submit">Upload Material</button></div>
+        </form>
+    </section>
+    <aside class="card upload-note" aria-labelledby="format-title">
+        <p class="eyebrow">File guide</p>
+        <h2 id="format-title">Supported formats</h2>
+        <div class="upload-formats">
+            <div class="upload-format"><span class="format-label pdf">PDF</span> Text-based documents</div>
+            <div class="upload-format"><span class="format-label">DOCX</span> Microsoft Word</div>
+            <div class="upload-format"><span class="format-label pptx">PPTX</span> Microsoft PowerPoint</div>
+        </div>
+        <p class="hint">Choose a file with selectable text. Scanned pages without a text layer won't be read.</p>
+    </aside>
+</div>
+{% endblock %}

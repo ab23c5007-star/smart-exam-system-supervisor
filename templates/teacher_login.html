@@ -1,0 +1,37 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Teacher Login{% endblock %}
+{% block brand_url %}{% url 'teacher_login' %}{% endblock %}
+{% block extra_styles %}
+<style>
+.login-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:18px;align-items:stretch;max-width:940px;margin:clamp(0px,4vh,36px) auto}.login-hero{display:flex;flex-direction:column;justify-content:center;min-height:395px}.login-hero p:not(.eyebrow){max-width:37ch}.login-card{padding:clamp(20px,4vw,34px);align-content:center}.login-card h2{font-size:clamp(1.65rem,3.5vw,2rem)}.login-form{display:grid;gap:13px;margin-top:19px}.login-form label{display:block;font-weight:760;margin-bottom:4px}.login-form input{width:100%;min-width:0;min-height:44px;padding:9px 11px;border:1px solid #97adbb;border-radius:10px;background:#fff;color:var(--ink);font:inherit}.login-form .btn{margin-top:3px}.login-error{margin-top:14px;padding:10px 11px;border:1px solid #e5b4a8;border-radius:8px;background:#fff3ee;color:#8a311f;font-size:.93rem}.role-switch{margin-top:15px;color:var(--muted);font-size:.93rem}.role-switch a{font-weight:760}
+@media(max-width:720px){.login-grid{grid-template-columns:1fr}.login-hero{min-height:0}.login-hero h1{font-size:clamp(1.85rem,7vw,2.7rem)}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="login-grid">
+    <section class="hero login-hero" aria-labelledby="page-title">
+        <p class="eyebrow">{% block workspace_name %}Teacher workspace{% endblock %}</p>
+        <h1 id="page-title">{% block welcome_heading %}Prepare your next assessment{% endblock %}</h1>
+        <p>{% block welcome_text %}Keep course materials together and create question drafts for review.{% endblock %}</p>
+    </section>
+    <section class="card login-card" aria-labelledby="login-title">
+        <p class="eyebrow">Account access</p>
+        <h2 id="login-title">{% block login_title %}Teacher Login{% endblock %}</h2>
+        <p class="muted">{% block login_hint %}Sign in with your teacher account.{% endblock %}</p>
+        {% if error %}<p class="login-error" id="login-error" role="alert">{{ error }}</p>{% endif %}
+        <form class="login-form" method="post" action="{% block login_action %}{% url 'teacher_login' %}{% endblock %}"{% if error %} aria-describedby="login-error"{% endif %}>
+            {% csrf_token %}
+            <div>
+                <label for="login-username">Username</label>
+                <input type="text" id="login-username" name="username" value="{{ request.POST.username|default:'' }}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+            </div>
+            <div>
+                <label for="login-password">Password</label>
+                <input type="password" id="login-password" name="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn primary">Sign in</button>
+        </form>
+        <p class="role-switch">{% block role_switch %}Are you a student? <a href="{% url 'student_login' %}">Student Login</a>{% endblock %}</p>
+    </section>
+</div>
+{% endblock %}

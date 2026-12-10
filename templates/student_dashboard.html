@@ -1,0 +1,32 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Student Dashboard{% endblock %}
+{% block brand_url %}{% url 'student_dashboard' %}{% endblock %}
+{% block topnav %}
+<form method="post" action="{% url 'student_logout' %}">
+  {% csrf_token %}
+  <button class="btn secondary" type="submit">Sign out</button>
+</form>
+{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="student-title">
+  <p class="eyebrow">Student workspace</p>
+  <h1 id="student-title">Practice by chapter</h1>
+  <p>Welcome, {{ request.user.get_short_name|default:request.user.username }}. Choose a chapter shared for practice. This is not a graded exam.</p>
+  {% if has_latest_result %}<a class="btn" href="{% url 'latest_student_practice_result' %}">View latest result</a>{% endif %}
+</section>
+{% for notice in messages %}<div class="section card feedback" role="status">{{ notice }}</div>{% endfor %}
+<section class="section" aria-labelledby="chapter-list">
+  <div class="section-head"><div><p class="eyebrow">Practice library</p><h2 id="chapter-list">Available chapters</h2></div></div>
+  <div class="grid">
+    {% for chapter in chapters %}
+    <article class="card material">
+      <span class="badge">{{ chapter.practice_count }} question{{ chapter.practice_count|pluralize }}</span>
+      <h3>{{ chapter.title }}</h3>
+      <div class="actions"><a class="btn primary" href="{% url 'student_practice' chapter.pk %}">Start practice</a></div>
+    </article>
+    {% empty %}
+    <div class="card empty"><h3>No chapters shared yet</h3><p>Chapters appear after your instructor grants you access and shares questions for practice.</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
