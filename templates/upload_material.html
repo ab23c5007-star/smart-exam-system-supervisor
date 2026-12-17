@@ -20,7 +20,7 @@
 </style>
 {% endblock %}
 {% block content %}
-<a class="crumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>
+{% if subject %}<a class="crumb" href="{% url 'teacher_subject' subject.pk %}">&larr; {{ subject.title }}</a>{% else %}<a class="crumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>{% endif %}
 <section class="hero" aria-labelledby="upload-title">
     <p class="eyebrow">01 &middot; Course material</p>
     <h1 id="upload-title">Upload Course Material</h1>
@@ -36,7 +36,7 @@
     <section class="card" aria-labelledby="upload-form-title">
         <h2 id="upload-form-title">Lecture details</h2>
         <p class="muted">Add one lecture file at a time.</p>
-        <form class="upload-form" method="post" action="{% url 'upload_material' %}" enctype="multipart/form-data">
+        <form class="upload-form" method="post" action="{% if subject %}{% url 'upload_subject_material' subject.pk %}{% else %}{% url 'upload_material' %}{% endif %}" enctype="multipart/form-data">
             {% csrf_token %}
             <div class="field">
                 <label for="material-title">Course Material Title</label>

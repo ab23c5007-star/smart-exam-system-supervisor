@@ -12,6 +12,7 @@
   <p class="eyebrow">Student workspace</p>
   <h1 id="student-title">Practice by chapter</h1>
   <p>Welcome, {{ request.user.get_short_name|default:request.user.username }}. Choose a chapter shared for practice. This is not a graded exam.</p>
+  <a class="btn" href="{% url 'student_class_exam' %}">Enter Class Code</a>
   {% if has_latest_result %}<a class="btn" href="{% url 'latest_student_practice_result' %}">View latest result</a>{% endif %}
 </section>
 {% for notice in messages %}<div class="section card feedback" role="status">{{ notice }}</div>{% endfor %}

@@ -1,0 +1,21 @@
+<section id="class-publish" class="card section">
+  <p class="eyebrow">Student exam access</p>
+  <h2>Publish Exam / Class Code</h2>
+  <p>Only approved questions with valid marks will be published. Students sign in and enter the code to open the exam, without the chapters or answer key.</p>
+  {% if exam_settings.access_code %}
+  <p><strong>Class code: <code>{{ exam_settings.access_code }}</code></strong></p>
+  <p>Changes to drafts do not change the published copy. Close it and publish again to use the updates.</p>
+  <form method="post" action="{% url 'subject_exam_setup' subject_review.pk 'close' %}">{% csrf_token %}<button class="btn secondary" type="submit">Close exam</button></form>
+  {% elif exam_settings and approved_count and not marks_issue %}
+  <form method="post" action="{% url 'subject_exam_setup' subject_review.pk 'publish' %}">{% csrf_token %}
+    <label for="preferred-class-code">Class code (optional)</label>
+    <input id="preferred-class-code" name="class_code" value="{{ subject_review.preferred_exam_code }}" maxlength="12" autocapitalize="characters" autocomplete="off">
+    <p class="hint">Leave blank for a random code. Use short codes only in demos.</p>
+    <button class="btn primary" type="submit">Publish approved questions</button>
+  </form>
+  {% else %}<p class="hint">Approve the questions you want, save the exam details, and assign marks before publishing.</p>{% endif %}
+  {% if subject_review.preferred_exam_code and not exam_settings.access_code %}
+  <p>Preferred code for the next publication: <code>{{ subject_review.preferred_exam_code }}</code></p>
+  {% endif %}
+  <p><a class="btn secondary" href="{% url 'subject_exam_submissions' subject_review.pk %}">View student submissions</a></p>
+</section>

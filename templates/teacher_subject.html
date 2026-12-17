@@ -1,0 +1,148 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}{{ subject.title }} · Subject{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_subjects' %}">My Subjects</a>{% endblock %}
+{% block extra_styles %}
+<style>
+.subject-grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+.lecture-line,.quiz-line{padding:.8rem;border:1px solid #d7e4ed;border-radius:.7rem;margin:.55rem 0;overflow-wrap:anywhere}
+.lecture-line input,.quiz-line input{width:auto;min-height:auto;margin:0 .4rem 0 0}
+.lecture-line a{margin-left:.6rem}.quiz-line p{margin:.4rem 0}.source-label{color:#275c59;font-size:.92rem}
+.subject-nav{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}.question-bank summary{cursor:pointer;font-weight:700}.subject-bank-tools{margin-top:.65rem}
+</style>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_subjects' %}">&larr; My Subjects</a>
+<section class="hero"><div class="eyebrow">Subject workspace</div><h1>{{ subject.title }}</h1><p>Generate one set of questions across your selected lectures. Each draft stays linked to its original lecture.</p></section>
+{% for notice in messages %}<p class="section card" role="status">{{ notice }}</p>{% endfor %}
+<nav class="subject-nav" aria-label="Subject tools">
+  <a class="btn {% if tool == 'chapters' %}primary{% else %}secondary{% endif %}" href="{% url 'teacher_subject' subject.pk %}" {% if tool == 'chapters' %}aria-current="page"{% endif %}>Chapters ({{ lectures|length }})</a>
+  <a class="btn {% if tool == 'search' %}primary{% else %}secondary{% endif %}" href="?tool=search" {% if tool == 'search' %}aria-current="page"{% endif %}>Semantic Search</a>
+  <a class="btn {% if tool == 'generate' %}primary{% else %}secondary{% endif %}" href="?tool=generate" {% if tool == 'generate' %}aria-current="page"{% endif %}>Generate Questions</a>
+  <a class="btn {% if tool == 'review' %}primary{% else %}secondary{% endif %}" href="?tool=review" {% if tool == 'review' %}aria-current="page"{% endif %}>Review Questions</a>
+</nav>
+{% if tool == 'chapters' %}
+<section id="subject-chapters" class="section card">
+  <h2>Chapters in {{ subject.title }}</h2>
+  {% for lecture in lectures %}
+  <div class="lecture-line"><strong>{{ lecture.title }}</strong>
+    <a href="{% url 'process_material' lecture.pk %}">Process chapter</a>
+    <a href="{% url 'review_questions' lecture.pk %}">Review chapter questions</a>
+  </div>
+  {% empty %}<p>No chapters yet.</p>{% endfor %}
+  <h3>Add lectures</h3>
+  <p><a class="btn primary" href="{% url 'upload_subject_material' subject.pk %}">Upload a lecture to this subject</a> · PDF, Word (.docx), or PowerPoint (.pptx)</p>
+  {% if available %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="attach">
+    <label for="existing-lecture">Or add a lecture you already uploaded</label>
+    <select id="existing-lecture" name="material" required><option value="">Choose a lecture</option>{% for lecture in available %}<option value="{{ lecture.pk }}">{{ lecture.title }}</option>{% endfor %}</select>
+    <button class="btn secondary" type="submit">Add existing lecture</button>
+  </form>
+  {% endif %}
+</section>
+{% elif tool == 'search' %}
+<section id="subject-search" class="section card" aria-labelledby="subject-search-title">
+  <h2 id="subject-search-title">Semantic Search</h2>
+  <p>Ask one question. Get one supported answer and see which chapter it came from.</p>
+  {% if lectures %}
+  <form method="post" action="?tool=search#subject-search">{% csrf_token %}<input type="hidden" name="action" value="search">
+    <label for="search-chapter">Search in</label>
+    <select id="search-chapter" name="search_chapter">
+      <option value="">All chapters</option>
+      {% for lecture in lectures %}<option value="{{ lecture.pk }}" {% if lecture.pk|stringformat:"s" == search_chapter %}selected{% endif %}>{{ lecture.title }}</option>{% endfor %}
+    </select>
+    <label for="subject-question">Your question</label>
+    <input id="subject-question" name="question" required maxlength="500" value="{{ search_question|default:'' }}" placeholder="Ask a direct question">
+    <button type="submit" class="btn primary">Search chapters</button>
+  </form>
+  {% if search_warning %}<p role="status">{{ search_warning }}</p>{% endif %}
+  {% if search_attempted %}
+    {% if search_result %}
+    <article class="quiz-line" aria-label="Supported answer">
+      <h3>Answer</h3><p>{{ search_result.answer }}</p>
+      <p class="source-label">Source chapter: {{ search_result.lecture.title }}</p>
+      <details><summary>Supporting excerpt</summary><p>{{ search_result.excerpt }}</p></details>
+      <form method="post" action="{% url 'save_subject_search_draft' subject.pk search_result.lecture.pk %}">{% csrf_token %}
+        <input type="hidden" name="draft_token" value="{{ search_result.token }}">
+        <button class="btn secondary" type="submit">Save draft</button>
+      </form>
+    </article>
+    {% else %}<p role="status">{{ search_message }}</p>{% endif %}
+  {% endif %}
+  {% else %}<p>Add a chapter to start searching.</p>{% endif %}
+</section>
+<section id="subject-search-saved" class="section card question-bank">
+  <h2>Saved search questions</h2>
+  <details class="lecture-line">
+    <summary>Previously saved search questions ({{ search_saved|length }})</summary>
+    {% for draft in search_saved %}{% include "subject_saved_question.html" %}{% empty %}<p>No questions saved from Semantic Search yet.</p>{% endfor %}
+  </details>
+</section>
+{% elif tool == 'generate' %}
+<section id="subject-generate" class="section card">
+  <h2>Generate Questions</h2>
+  {% if lectures %}
+  <form method="post" action="?tool=generate#subject-results">{% csrf_token %}<input type="hidden" name="action" value="generate">
+    <fieldset><legend>Lecture selection</legend>
+      <p><label><input type="radio" name="selection" value="all" {% if selection != 'selected' %}checked{% endif %}> All lectures</label>
+         <label><input type="radio" name="selection" value="selected" {% if selection == 'selected' %}checked{% endif %}> Only checked lectures</label></p>
+      {% for lecture in lectures %}
+        <div class="lecture-line"><label><input type="checkbox" name="lectures" value="{{ lecture.pk }}" {% if lecture.pk in selected %}checked{% endif %}> {{ lecture.title }}</label></div>
+      {% endfor %}
+    </fieldset>
+    <div class="subject-grid">
+    {% for field in count_fields %}<label>{{ field.title }}<input name="{{ field.name }}" type="number" min="0" max="20" value="{{ field.value }}" required></label>{% endfor %}
+    </div>
+    <p><small>Counts are for the whole batch, not per lecture. Each type accepts 0–20.</small></p>
+    <button type="submit" class="btn primary">Generate subject questions</button>
+  </form>
+  {% else %}<p>No lectures in this subject yet. Upload one or add one you already have.</p>{% endif %}
+</section>
+{% if result or error %}
+<section id="subject-results" class="section card" aria-live="polite">
+  <h2>Batch results</h2>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if result %}
+    <p>{{ result.status }}</p>
+    {% if result.skipped %}<p>Previously saved matches skipped: {{ result.skipped }}</p>{% endif %}
+    {% for warning in result.warnings %}<p role="status">{{ warning }}</p>{% endfor %}
+    {% if result.total %}<p>Tick only the questions you want. Leave any question unticked to skip it; the others stay selected independently.</p>
+    <form method="post" action="?tool=generate">{% csrf_token %}<input type="hidden" name="action" value="save">{% endif %}
+    {% for group in result.groups %}
+      <h3>{{ group.title }}</h3><p>{{ group.items|length }} of {{ group.wanted }} requested new questions.</p>
+      {% for row in group.items %}
+        <article class="quiz-line">
+          <p><strong>{{ row.item.question }}</strong></p>
+          <label for="pick-{{ forloop.parentloop.counter }}-{{ forloop.counter }}"><input id="pick-{{ forloop.parentloop.counter }}-{{ forloop.counter }}" type="checkbox" name="draft_tokens" value="{{ row.token }}" style="width:1.25rem;height:1.25rem;vertical-align:middle;accent-color:var(--teal)"> Save this question</label>
+          {% if row.item.options %}<ol type="A">{% for option in row.item.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
+          <p><strong>Answer:</strong> {{ row.item.answer }}</p>
+          {% if row.item.correction %}<p><strong>Correction:</strong> {{ row.item.correction }}</p>{% endif %}
+          <p class="source-label">Source: {{ row.lecture.title }} · {{ row.filename }}</p>
+          {% if row.item.source_excerpt %}<details><summary>Supporting excerpt</summary><p>{{ row.item.source_excerpt }}</p></details>{% endif %}
+        </article>
+      {% endfor %}
+    {% endfor %}
+    {% if result.total %}<button class="btn primary" type="submit">Save selected drafts</button></form>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% if tool == 'generate' or tool == 'review' %}
+<section id="{% if tool == 'generate' %}subject-generated-saved{% else %}subject-questions{% endif %}" class="section card question-bank">
+  {% if tool == 'generate' %}
+  <h2>Previously saved generated questions</h2>
+  <p>Only questions saved from Generate Questions appear here.</p>
+  {% else %}
+  <h2>Review Questions</h2>
+  <p>All saved questions from this subject, including Semantic Search, generation, and manual entries.</p>
+  {% endif %}
+  {% for group in saved_groups %}
+  <details class="lecture-line" name="subject-question-types">
+    <summary>{{ group.title }} ({{ group.items|length }})</summary>
+    {% for draft in group.items %}
+    {% include "subject_saved_question.html" %}
+    {% empty %}<p>No saved questions of this type.</p>{% endfor %}
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

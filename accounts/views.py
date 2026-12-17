@@ -4,14 +4,14 @@ import json
 import logging
 from pathlib import Path
 import re
-from secrets import token_urlsafe
+from secrets import token_urlsafe, choice
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.core import signing
 from django import forms
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.views.decorators.http import require_safe, require_http_methods
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -27,15 +27,15 @@ from django.views.decorators.cache import never_cache
 from nltk.tokenize import PunktSentenceTokenizer, sent_tokenize
 from nltk.tokenize.punkt import PunktParameters
 
-from .models import CourseMaterial, ExamPrintSettings, SavedQuestionDraft
+from .models import CourseMaterial, ExamPrintSettings, SavedQuestionDraft, Subject, SubjectExamSettings, SubjectExamSubmission
 from .question_export import EXAM_QUESTION_SECTIONS, build_review_docx, exam_question_groups, exam_marks_issue, format_marks
 from .vector_store import delete_material_chunks, save_chunks, search_chunks
 from .question_quality import make_assessment_drafts
 from .question_generator import _term_key
-from .search_questions import make_search_cards
+from .search_questions import find_search_answer
 from .file_reader import MAX_FILE_SIZE, read_course_file, validate_readable_upload
 from .practice_references import PracticeReferences
-from .practice_report import build_practice_result_pdf
+from .practice_report import build_practice_result_pdf, build_class_exam_result_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -101,13 +101,14 @@ def teacher_dashboard(request):
         return HttpResponseForbidden("Teachers only.")
 
     materials = CourseMaterial.objects.filter(
-        teacher=request.user
+        teacher=request.user, subject__isnull=True
     ).order_by("-uploaded_at")
+    subjects = _teacher_subject_list(request.user)
 
     return render(
         request,
         "teacher_dashboard.html",
-        {"materials": materials}
+        {"materials": materials, "subjects": subjects}
     )
 
 
@@ -152,8 +153,10 @@ def delete_course_material(request, material_id):
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
 def student_login(request):
+    exam_sign_in = request.GET.get("exam") == "1" or request.GET.get("next") == reverse("student_class_exam")
+    destination = "student_class_exam" if exam_sign_in else "student_dashboard"
     if request.method != "POST" and request.user.is_authenticated and get_user_role(request.user) == "student":
-        return redirect("student_dashboard")
+        return redirect(destination)
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
@@ -168,20 +171,20 @@ def student_login(request):
             return render(
                 request,
                 "student_login.html",
-                {"error": "Invalid username or password."}
+                {"error": "Invalid username or password.", "exam_sign_in": exam_sign_in}
             )
 
         if get_user_role(user) != "student":
             return render(
                 request,
                 "student_login.html",
-                {"error": "This account is not a student account."}
+                {"error": "This account is not a student account.", "exam_sign_in": exam_sign_in}
             )
 
         login(request, user)
-        return redirect("student_dashboard")
+        return redirect(destination)
 
-    return render(request, "student_login.html")
+    return render(request, "student_login.html", {"exam_sign_in": exam_sign_in})
 
 
 # ---------------------------------
@@ -375,35 +378,30 @@ def download_student_practice_result(request, material_id, token):
 # Supports PDF, DOCX, PPTX
 # ---------------------------------
 @login_required(login_url="teacher_login")
-def upload_material(request):
+def upload_material(request, subject_id=None):
     if get_user_role(request.user) != "teacher":
         return HttpResponseForbidden("Teachers only.")
+
+    subject = None
+    if subject_id is not None:
+        subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+
+    def upload_page(error=None):
+        return render(request, "upload_material.html", {"subject": subject, "error": error})
 
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         uploaded_file = request.FILES.get("file")
 
-        if not title or not uploaded_file:
-            return render(
-                request,
-                "upload_material.html",
-                {"error": "Please provide a title and a file."}
-            )
+        if not title or len(title) > 200 or not uploaded_file:
+            return upload_page("Please provide a title (up to 200 characters) and a file.")
 
         allowed_extensions = (".pdf", ".docx", ".pptx")
         if not uploaded_file.name.lower().endswith(allowed_extensions):
-            return render(
-                request,
-                "upload_material.html",
-                {"error": "Only PDF, DOCX, and PPTX files are supported."}
-            )
+            return upload_page("Only PDF, DOCX, and PPTX files are supported.")
 
         if uploaded_file.size > MAX_FILE_SIZE:
-            return render(
-                request,
-                "upload_material.html",
-                {"error": "File must be 20 MB or smaller."}
-            )
+            return upload_page("File must be 20 MB or smaller.")
 
         extension = uploaded_file.name.lower().rsplit(".", 1)[-1]
         file_signature = uploaded_file.read(8)
@@ -411,34 +409,26 @@ def upload_material(request):
 
         if extension == "pdf":
             if not file_signature.startswith(b"%PDF-"):
-                return render(
-                    request,
-                    "upload_material.html",
-                    {"error": "The uploaded PDF file is invalid."}
-                )
+                return upload_page("The uploaded PDF file is invalid.")
         elif extension in ("docx", "pptx"):
             if not file_signature.startswith(b"PK"):
-                return render(
-                    request,
-                    "upload_material.html",
-                    {"error": "The uploaded Word or PowerPoint file is invalid."}
-                )
+                return upload_page("The uploaded Word or PowerPoint file is invalid.")
 
         try:
             validate_readable_upload(uploaded_file)
         except ValueError as error:
-            return render(request, "upload_material.html", {"error": str(error)})
+            return upload_page(str(error))
         except OSError:
             logger.exception("Temporary upload validation failed.")
-            return render(request, "upload_material.html", {
-                "error": "The file could not be checked. Please try again.",
-            })
+            return upload_page("The file could not be checked. Please try again.")
 
-        CourseMaterial.objects.create(teacher=request.user, title=title, file=uploaded_file)
+        CourseMaterial.objects.create(teacher=request.user, subject=subject, title=title, file=uploaded_file)
         messages.success(request, "Course material uploaded successfully!")
+        if subject:
+            return redirect("teacher_subject", subject.pk)
         return redirect("upload_material")
 
-    return render(request, "upload_material.html")
+    return upload_page()
 
 
 # ---------------------------------
@@ -601,6 +591,30 @@ def process_material(request, material_id):
 # Semantic Search
 # ---------------------------------
 _SEARCH_DRAFT_SALT = "accounts.semantic-search.draft"
+def _lecture_search_answer(material, question, *, index_if_needed=False):
+    chunks = search_chunks(material, question)
+    answer = find_search_answer(question, chunks or [])
+    if answer:
+        return answer
+    try:
+        if not material.file:
+            return None
+        parsed = read_course_file(material.file.path)
+    except (OSError, ValueError):
+        if not chunks and index_if_needed:
+            raise
+        return None
+    # A relevant top-ranked chunk can mention the topic without defining it.
+    # Check the original lecture rather than treating that as no evidence.
+    all_chunks = split_text_into_chunks(parsed.get("text", ""))
+    if not chunks and all_chunks and index_if_needed and save_chunks(material, all_chunks):
+        answer = find_search_answer(question, search_chunks(material, question) or [])
+        if answer:
+            return answer
+    page_text = [page.get("text", "") for page in parsed.get("pages", []) if page.get("text")]
+    return find_search_answer(question, page_text or all_chunks)
+
+
 @login_required(login_url="teacher_login")
 def semantic_search(request, material_id):
     if get_user_role(request.user) != "teacher":
@@ -613,20 +627,14 @@ def semantic_search(request, material_id):
     )
 
     question = ""
-    results = []
+    result = None
 
     if request.method == "POST":
-        question = request.POST.get("question", "").strip()
+        question = request.POST.get("question", "").strip()[:500]
         if question:
-            results = make_search_cards(question, search_chunks(material, question))
-            for result in results:
-                if result["draft"]:
-                    result["save_token"] = signing.dumps(
-                        [request.user.pk, material.pk, result["draft"]["question"],
-                         result["draft"]["answer"], result["text"]],
-                        salt=_SEARCH_DRAFT_SALT,
-                        compress=True,
-                    )
+            result = _lecture_search_answer(material, question)
+            if result:
+                result["save_token"] = _search_draft_token(request.user, material, result)
 
     return render(
         request,
@@ -634,20 +642,35 @@ def semantic_search(request, material_id):
         {
             "material": material,
             "question": question,
-            "results": results,
-            "saved_drafts": material.saved_question_drafts.all(),
+            "result": result,
+            "saved_drafts": material.saved_question_drafts.filter(
+                origin=SavedQuestionDraft.Origin.SEMANTIC,
+            ),
         }
+    )
+
+
+def _search_draft_token(teacher, material, result):
+    return signing.dumps(
+        [teacher.pk, material.pk, result["draft"]["question"], result["draft"]["answer"], result["text"]],
+        salt=_SEARCH_DRAFT_SALT, compress=True,
     )
 
 
 @login_required(login_url="teacher_login")
 @require_POST
-def save_search_draft(request, material_id):
+def save_search_draft(request, material_id, subject_id=None):
     if get_user_role(request.user) != "teacher":
         return HttpResponseForbidden("Teachers only.")
 
     material = get_object_or_404(CourseMaterial, id=material_id, teacher=request.user)
-    saved_url = reverse("semantic_search", args=[material.pk]) + "#saved-drafts"
+    if subject_id is not None:
+        get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+        if material.subject_id != subject_id:
+            raise Http404
+        saved_url = reverse("teacher_subject", args=[subject_id]) + "?tool=search#subject-search-saved"
+    else:
+        saved_url = reverse("semantic_search", args=[material.pk]) + "#saved-drafts"
     token = request.POST.get("draft_token", "")
     try:
         teacher_id, lecture_id, question, answer, excerpt = signing.loads(
@@ -663,7 +686,10 @@ def save_search_draft(request, material_id):
     _, created = SavedQuestionDraft.objects.get_or_create(
         material=material,
         fingerprint=fingerprint,
-        defaults={"question": question, "answer": answer, "source_excerpt": excerpt},
+        defaults={
+            "question": question, "answer": answer, "source_excerpt": excerpt,
+            "origin": SavedQuestionDraft.Origin.SEMANTIC,
+        },
     )
     messages.success(request, "Draft saved." if created else "This draft is already saved.")
     return redirect(saved_url)
@@ -699,6 +725,20 @@ def _source_for_generated_item(item, chunks):
     return ""
 
 
+def _persist_generated_item(material, item):
+    _, added = SavedQuestionDraft.objects.get_or_create(
+        material=material,
+        fingerprint=_generated_item_fingerprint(item),
+        defaults={
+            "kind": item["kind"], "question": item["question"], "answer": item["answer"],
+            "options": item.get("options", []), "correction": item.get("correction", ""),
+            "source_excerpt": item.get("source_excerpt", ""),
+            "origin": SavedQuestionDraft.Origin.GENERATED,
+        },
+    )
+    return added
+
+
 @login_required(login_url="teacher_login")
 @require_POST
 def save_generated_drafts(request, material_id):
@@ -723,16 +763,7 @@ def save_generated_drafts(request, material_id):
     created = 0
     with transaction.atomic():
         for item in items:
-            _, added = SavedQuestionDraft.objects.get_or_create(
-                material=material,
-                fingerprint=_generated_item_fingerprint(item),
-                defaults={
-                    "kind": item["kind"], "question": item["question"], "answer": item["answer"],
-                    "options": item.get("options", []), "correction": item.get("correction", ""),
-                    "source_excerpt": item.get("source_excerpt", ""),
-                },
-            )
-            created += added
+            created += _persist_generated_item(material, item)
     messages.success(request, f"Saved {created} draft(s). Already saved: {len(items) - created}.")
     return redirect("review_questions", material.pk)
 
@@ -794,6 +825,11 @@ class ExamPrintForm(forms.ModelForm):
         widgets = {"exam_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
 
 
+class SubjectExamForm(ExamPrintForm):
+    class Meta(ExamPrintForm.Meta):
+        model = SubjectExamSettings
+
+
 class ExamMarksForm(forms.Form):
     def __init__(self, *args, approved, **kwargs):
         super().__init__(*args, **kwargs)
@@ -817,14 +853,20 @@ def _approved_questions(material):
     return material.saved_question_drafts.filter(status=SavedQuestionDraft.Status.APPROVED).order_by("pk")
 
 
-def _render_question_review(request, material, *, exam_form=None, marks_form=None):
-    exam_settings = ExamPrintSettings.objects.filter(material=material).first()
+def _render_question_review(request, material=None, *, exam_form=None, marks_form=None, subject=None):
+    if subject:
+        drafts = _subject_drafts(subject, request.user)
+        exam_settings = SubjectExamSettings.objects.filter(course=subject).first()
+        cls = SubjectExamForm
+        initial = {"subject": subject.title, "instructor": request.user.get_full_name() or request.user.username}
+    else:
+        drafts = material.saved_question_drafts.all()
+        exam_settings = ExamPrintSettings.objects.filter(material=material).first()
+        cls = ExamPrintForm
+        initial = {"instructor": request.user.get_full_name()}
     if exam_form is None:
-        exam_form = ExamPrintForm(
-            instance=exam_settings,
-            initial={"instructor": request.user.get_full_name()} if not exam_settings else None,
-        )
-    approved = list(_approved_questions(material))
+        exam_form = cls(instance=exam_settings, initial=initial if not exam_settings else None)
+    approved = list(drafts.filter(status=SavedQuestionDraft.Status.APPROVED).order_by("pk"))
     if marks_form is None:
         marks_form = ExamMarksForm(approved=approved)
     groups = []
@@ -842,8 +884,24 @@ def _render_question_review(request, material, *, exam_form=None, marks_form=Non
     difference = exam_settings.total_marks - assigned if exam_settings else Decimal("0")
     issue = exam_marks_issue(approved, exam_settings.total_marks) if approved and exam_settings else ""
     return render(request, "review_questions.html", {
-        "material": material, "drafts": material.saved_question_drafts.all(),
-        "practice_students": material.practice_students.order_by("username"),
+        "material": material, "subject_review": subject, "drafts": drafts,
+        "practice_students": material.practice_students.order_by("username") if material else [],
+        "exam_details_action": (
+            reverse("subject_exam_setup", args=[subject.pk, "details"]) if subject
+            else reverse("save_exam_print_settings", args=[material.pk])
+        ),
+        "exam_marks_action": (
+            reverse("subject_exam_setup", args=[subject.pk, "marks"]) if subject
+            else reverse("save_exam_marks", args=[material.pk])
+        ),
+        "exam_questions_url": (
+            reverse("subject_exam_export", args=[subject.pk, "questions"]) if subject
+            else reverse("export_review_docx", args=[material.pk, "questions"])
+        ),
+        "exam_answers_url": (
+            reverse("subject_exam_export", args=[subject.pk, "answer-key"]) if subject
+            else reverse("export_review_docx", args=[material.pk, "answer-key"])
+        ),
         "approved_count": len(approved),
         "exam_settings": exam_settings, "exam_form": exam_form,
         "marks_form": marks_form, "marks_groups": groups, "marks_issue": issue,
@@ -981,6 +1039,7 @@ def add_manual_question(request, material_id, kind):
             material=material, fingerprint=_draft_fingerprint(data["question"], data["answer"], kind),
             defaults={
                 "kind": kind, "question": data["question"], "answer": data["answer"],
+                "origin": SavedQuestionDraft.Origin.MANUAL,
                 "options": data.get("options", []),
                 "correction": data.get("correction", "") if kind == "true_false" and data["answer"] == "False" else "",
             },
@@ -995,13 +1054,18 @@ def add_manual_question(request, material_id, kind):
 
 @login_required(login_url="teacher_login")
 @require_POST
-def review_question(request, material_id, draft_id):
+def review_question(request, draft_id, material_id=None, subject_id=None):
     if get_user_role(request.user) != "teacher":
         return HttpResponseForbidden("Teachers only.")
-    draft = get_object_or_404(
-        SavedQuestionDraft, pk=draft_id, material_id=material_id, material__teacher=request.user
-    )
-    review_url = reverse("review_questions", args=[material_id]) + f"#draft-{draft.pk}"
+    if subject_id is not None:
+        subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+        draft = get_object_or_404(_subject_drafts(subject, request.user), pk=draft_id)
+        review_url = _subject_review_url(subject) + f"#draft-{draft.pk}"
+    else:
+        draft = get_object_or_404(
+            SavedQuestionDraft, pk=draft_id, material_id=material_id, material__teacher=request.user
+        )
+        review_url = reverse("review_questions", args=[material_id]) + f"#draft-{draft.pk}"
     action = request.POST.get("action")
     if action == "edit":
         form = DraftEditForm(request.POST, kind=draft.kind)
@@ -1031,7 +1095,14 @@ def review_question(request, material_id, draft_id):
         else:
             messages.success(request, "Changes saved. Review the updated draft before approving it.")
     elif action in {"share_practice", "unshare_practice"}:
+        if subject_id is not None:
+            return HttpResponseBadRequest("Use the exam publisher for this subject.")
         share = action == "share_practice"
+        if share and draft.material.subject_id:
+            active_exam = SubjectExamSettings.objects.filter(course_id=draft.material.subject_id, access_code__isnull=False).first()
+            if active_exam and any(q["id"] == draft.pk for q in active_exam.published_exam.get("questions", [])):
+                messages.error(request, "Close the published exam before sharing this question for practice.")
+                return redirect(review_url)
         target = SavedQuestionDraft.objects.filter(pk=draft.pk)
         if share:
             target = target.filter(
@@ -1068,6 +1139,91 @@ def review_question(request, material_id, draft_id):
     return redirect(review_url)
 
 
+def _generate_lecture_drafts(material, requested, is_previously_saved=None):
+    # IMPORTANT: Re-read the exact file attached to this CourseMaterial.
+    # This prevents generation from relying on old/stale ChromaDB chunks.
+    if not material.file:
+        raise ValueError("This course material has no attached file.")
+
+    file_result = read_course_file(material.file.path)
+    source_text = file_result.get("text", "")
+    if not source_text.strip():
+        raise ValueError("No readable text was extracted from this course material.")
+
+    source_chunks = split_text_into_chunks(source_text)
+    if not source_chunks:
+        raise ValueError("The selected file did not produce any text chunks.")
+
+    # Rebuild only this material's ChromaDB entries from its own file.
+    # save_chunks is expected to replace the previous chunks for this material.
+    saved_count = save_chunks(material, source_chunks)
+    if not saved_count:
+        raise ValueError("The selected material's chunks could not be saved to ChromaDB.")
+
+    # Use distinct retrieval requests, while checking every returned chunk
+    # against the freshly extracted source file for this material.
+    question_types = [
+        (
+            "mcq",
+            requested["mcq"],
+            "MULTIPLE CHOICE QUESTIONS",
+            "Important concepts, definitions, facts, methods, and comparisons."
+        ),
+        (
+            "true_false",
+            requested["true_false"],
+            "TRUE / FALSE QUESTIONS",
+            "Factual statements, definitions, properties, and relationships."
+        ),
+        (
+            "essay",
+            requested["essay"],
+            "SHORT-ANSWER QUESTIONS",
+            "Main topics, explanations, processes, causes, effects, and comparisons."
+        )
+    ]
+
+    source_chunk_keys = {
+        normalize_source_text(chunk)
+        for chunk in source_chunks
+        if normalize_source_text(chunk)
+    }
+
+    evidence_by_kind = {}
+
+    for question_type, count, title, retrieval_query in question_types:
+        if count == 0:
+            continue
+
+        retrieved_chunks = search_chunks(
+            material,
+            retrieval_query,
+            n_results=10
+        )
+
+        # Keep only exact chunks that exist in the freshly read selected file.
+        verified_chunks = []
+        seen_chunks = set()
+        for chunk in retrieved_chunks or []:
+            chunk_key = normalize_source_text(chunk)
+            if chunk_key in source_chunk_keys and chunk_key not in seen_chunks:
+                verified_chunks.append(chunk)
+                seen_chunks.add(chunk_key)
+
+        # Safe fallback: use this file's own chunks, never chunks from another
+        # material, if semantic retrieval returns nothing usable.
+        if not verified_chunks:
+            verified_chunks = source_chunks[:min(len(source_chunks), 10)]
+
+        evidence_by_kind[question_type] = "\n\n".join(verified_chunks)
+
+    drafts, items_by_kind = make_assessment_drafts(
+        source_text, requested, evidence_by_kind, include_items=True,
+        is_previously_saved=is_previously_saved,
+    )
+    return drafts, items_by_kind, source_chunks, saved_count, question_types
+
+
 # ---------------------------------
 # Generate Questions Using RAG + AI
 # MCQ, True/False, Essay
@@ -1083,10 +1239,21 @@ def generate_questions(request, material_id):
         teacher=request.user
     )
 
+    origin = SavedQuestionDraft.Origin
+    stored = material.saved_question_drafts.exclude(origin=origin.SEMANTIC)
+    saved_groups = []
+    for kind, title in EXAM_QUESTION_SECTIONS:
+        questions = stored.filter(kind=kind)
+        if kind == SavedQuestionDraft.Kind.ESSAY:
+            # Older short answers do not record which tool saved them.
+            questions = questions.filter(origin=origin.GENERATED)
+        saved_groups.append({"kind": kind, "title": title, "questions": questions})
+
     context = {
         "material": material,
         "message": "",
         "generated_question": "",
+        "saved_groups": saved_groups,
         "source_filename": Path(material.file.name).name if material.file else ""
     }
 
@@ -1112,86 +1279,9 @@ def generate_questions(request, material_id):
         return render(request, "generate_questions.html", context)
 
     try:
-        # IMPORTANT: Re-read the exact file attached to this CourseMaterial.
-        # This prevents generation from relying on old/stale ChromaDB chunks.
-        if not material.file:
-            raise ValueError("This course material has no attached file.")
-
-        file_result = read_course_file(material.file.path)
-        source_text = file_result.get("text", "")
-        if not source_text.strip():
-            raise ValueError("No readable text was extracted from this course material.")
-
-        source_chunks = split_text_into_chunks(source_text)
-        if not source_chunks:
-            raise ValueError("The selected file did not produce any text chunks.")
-
-        # Rebuild only this material's ChromaDB entries from its own file.
-        # save_chunks is expected to replace the previous chunks for this material.
-        saved_count = save_chunks(material, source_chunks)
-        if not saved_count:
-            raise ValueError("The selected material's chunks could not be saved to ChromaDB.")
-
-        # Use distinct retrieval requests, while checking every returned chunk
-        # against the freshly extracted source file for this material.
-        question_types = [
-            (
-                "mcq",
-                mcq_count,
-                "MULTIPLE CHOICE QUESTIONS",
-                "Important concepts, definitions, facts, methods, and comparisons."
-            ),
-            (
-                "true_false",
-                tf_count,
-                "TRUE / FALSE QUESTIONS",
-                "Factual statements, definitions, properties, and relationships."
-            ),
-            (
-                "essay",
-                essay_count,
-                "SHORT-ANSWER QUESTIONS",
-                "Main topics, explanations, processes, causes, effects, and comparisons."
-            )
-        ]
-
-        source_chunk_keys = {
-            normalize_source_text(chunk)
-            for chunk in source_chunks
-            if normalize_source_text(chunk)
-        }
-
+        requested = {"mcq": mcq_count, "true_false": tf_count, "essay": essay_count}
         generated_sections = []
         generation_errors = []
-        evidence_by_kind = {}
-
-        for question_type, count, title, retrieval_query in question_types:
-            if count == 0:
-                continue
-
-            retrieved_chunks = search_chunks(
-                material,
-                retrieval_query,
-                n_results=10
-            )
-
-            # Keep only exact chunks that exist in the freshly read selected file.
-            verified_chunks = []
-            seen_chunks = set()
-            for chunk in retrieved_chunks or []:
-                chunk_key = normalize_source_text(chunk)
-                if chunk_key in source_chunk_keys and chunk_key not in seen_chunks:
-                    verified_chunks.append(chunk)
-                    seen_chunks.add(chunk_key)
-
-            # Safe fallback: use this file's own chunks, never chunks from another
-            # material, if semantic retrieval returns nothing usable.
-            if not verified_chunks:
-                verified_chunks = source_chunks[:min(len(source_chunks), 10)]
-
-            evidence_by_kind[question_type] = "\n\n".join(verified_chunks)
-
-        requested = {kind: count for kind, count, _, _ in question_types}
         saved_fingerprints = set(
             SavedQuestionDraft.objects.filter(material=material).values_list("fingerprint", flat=True)
         )
@@ -1204,9 +1294,8 @@ def generate_questions(request, material_id):
             matched_fingerprints.add(fingerprint)
             return True
 
-        drafts, items_by_kind = make_assessment_drafts(
-            source_text, requested, evidence_by_kind, include_items=True,
-            is_previously_saved=is_previously_saved if saved_fingerprints else None,
+        drafts, items_by_kind, source_chunks, saved_count, question_types = _generate_lecture_drafts(
+            material, requested, is_previously_saved if saved_fingerprints else None,
         )
         context["previously_saved_count"] = len(matched_fingerprints)
         context["new_draft_count"] = sum(map(len, items_by_kind.values()))
@@ -1237,7 +1326,18 @@ def generate_questions(request, material_id):
             "\n\n" + "=" * 50 + "\n\n"
         ).join(generated_sections)
 
-        if generation_errors:
+        if not context["has_draft_items"]:
+            selected_kinds = {group["kind"] for group in saved_groups if requested.get(group["kind"])}
+            has_saved_questions = any(
+                group["kind"] in selected_kinds and bool(group["questions"])
+                for group in saved_groups
+            )
+            context["message"] = (
+                "No new questions found. Previously saved questions are available below by type."
+                if has_saved_questions else
+                "No new questions found, and there are no previously saved questions of the selected types here."
+            )
+        elif generation_errors:
             context["message"] = (
                 "There were not enough new, distinct questions to fill every requested count. "
                 "Previously saved matches are not counted as new."
@@ -1258,3 +1358,528 @@ def generate_questions(request, material_id):
         )
 
     return render(request, "generate_questions.html", context)
+
+
+@login_required(login_url="teacher_login")
+@require_http_methods(["GET", "HEAD", "POST"])
+def teacher_subjects(request):
+    if get_user_role(request.user) != "teacher":
+        return HttpResponseForbidden("Teachers only.")
+    if request.method == "POST":
+        title = request.POST.get("title", "").strip()
+        if not title or len(title) > 120:
+            messages.error(request, "Enter a subject name of 1 to 120 characters.")
+        else:
+            subject, _ = Subject.objects.get_or_create(teacher=request.user, title=title)
+            return redirect("teacher_subject", subject.pk)
+        return redirect("teacher_subjects")
+    return render(request, "teacher_subjects.html", {"subjects": _teacher_subject_list(request.user)})
+
+
+def _teacher_subject_list(teacher):
+    return Subject.objects.filter(teacher=teacher).annotate(
+        lecture_count=Count("lectures", filter=Q(lectures__teacher=teacher))
+    )
+
+
+_SUBJECT_DRAFT_SALT = "accounts.subject-question.draft"
+_SUBJECT_COUNT_FIELDS = [
+    (SavedQuestionDraft.Kind.MCQ, "mcq_count", "Multiple choice"),
+    (SavedQuestionDraft.Kind.TRUE_FALSE, "tf_count", "True / False"),
+    (SavedQuestionDraft.Kind.ESSAY, "essay_count", "Short answer"),
+]
+
+
+def _subject_batch(request, subject, lectures, requested):
+    saved_fingerprints = set(SavedQuestionDraft.objects.filter(
+        material__subject=subject, material__teacher=request.user,
+    ).values_list("fingerprint", flat=True))
+    matched = set()
+    warnings = []
+    candidates = {kind: [] for kind, _, _ in _SUBJECT_COUNT_FIELDS}
+
+    def was_saved(item):
+        fingerprint = _generated_item_fingerprint(item)
+        if fingerprint in saved_fingerprints:
+            matched.add(fingerprint)
+            return True
+        return False
+
+    for lecture in lectures:
+        try:
+            _, items, chunks, _, _ = _generate_lecture_drafts(lecture, requested, was_saved)
+        except Exception:
+            logger.exception("Subject generation failed for lecture %s.", lecture.pk)
+            warnings.append(f"{lecture.title}: could not generate from this lecture.")
+            continue
+        for kind, _, _ in _SUBJECT_COUNT_FIELDS:
+            candidates[kind].append((lecture, chunks, iter(items.get(kind, []))))
+
+    groups = []
+    for kind, _, title in _SUBJECT_COUNT_FIELDS:
+        wanted = requested[kind]
+        if not wanted:
+            continue
+        rows = []
+        used = set()
+        active = candidates[kind]
+        # Round robin gives each lecture a turn until the batch quota is filled.
+        while active and len(rows) < wanted:
+            remaining = []
+            for lecture, chunks, iterator in active:
+                for item in iterator:
+                    fingerprint = _generated_item_fingerprint(item)
+                    if fingerprint in used:
+                        continue
+                    used.add(fingerprint)
+                    item["source_excerpt"] = _source_for_generated_item(item, chunks)
+                    token = signing.dumps(
+                        [request.user.pk, subject.pk, lecture.pk, item],
+                        salt=_SUBJECT_DRAFT_SALT, compress=True,
+                    )
+                    rows.append({
+                        "item": item, "token": token, "lecture": lecture,
+                        "filename": Path(lecture.file.name).name,
+                    })
+                    remaining.append((lecture, chunks, iterator))
+                    break
+                if len(rows) >= wanted:
+                    break
+            active = remaining
+        groups.append({"title": title, "items": rows, "wanted": wanted})
+
+    total = sum(len(group["items"]) for group in groups)
+    if total == 0:
+        status = "No new questions found. Check the generated drafts below or open Review Questions for all saved questions."
+    elif total < sum(requested.values()):
+        status = "Not enough distinct new questions to fill the batch. Review the counts below."
+    else:
+        status = "Batch ready. Review questions and their sources before saving."
+    return {"groups": groups, "total": total, "skipped": len(matched), "warnings": warnings, "status": status}
+
+
+def _save_subject_drafts(request, subject, lectures):
+    tokens = request.POST.getlist("draft_tokens")
+    if not 1 <= len(tokens) <= 60:
+        messages.error(request, "Select between 1 and 60 questions to save.")
+        return redirect(reverse("teacher_subject", args=[subject.pk]) + "?tool=generate#subject-generated-saved")
+    by_id = {lecture.pk: lecture for lecture in lectures}
+    items = []
+    for token in tokens:
+        try:
+            teacher_id, subject_id, lecture_id, item = signing.loads(
+                token, salt=_SUBJECT_DRAFT_SALT, max_age=3600,
+            )
+        except signing.BadSignature:
+            messages.error(request, "These results expired or could not be verified. Generate them again.")
+            return redirect(reverse("teacher_subject", args=[subject.pk]) + "?tool=generate#subject-generated-saved")
+        if (teacher_id, subject_id) != (request.user.pk, subject.pk) or lecture_id not in by_id:
+            return HttpResponseForbidden("These drafts do not belong to this subject.")
+        items.append((by_id[lecture_id], item))
+    with transaction.atomic():
+        created = sum(_persist_generated_item(lecture, item) for lecture, item in items)
+    messages.success(request, f"Saved {created} draft(s) to their original lectures. Already saved: {len(items) - created}.")
+    return redirect(_subject_review_url(subject))
+
+
+def _subject_question_groups(questions):
+    questions = questions.select_related("material")
+    groups = {kind: {"title": title, "items": []} for kind, title in EXAM_QUESTION_SECTIONS}
+    for draft in questions:
+        groups[draft.kind]["items"].append(draft)
+    return list(groups.values())
+
+
+def _search_subject(request, lectures):
+    query = request.POST.get("question", "").strip()[:500]
+    chapter = request.POST.get("search_chapter", "")
+    scope = [lecture for lecture in lectures if not chapter or str(lecture.pk) == chapter]
+    context = {"search_question": query, "search_chapter": chapter, "search_attempted": True}
+    if not scope or not query:
+        return {**context, "search_message": "Enter a question and choose a chapter in this subject, or search all chapters."}
+
+    answers = {}
+    failed = []
+    for lecture in scope:
+        try:
+            result = _lecture_search_answer(lecture, query, index_if_needed=True)
+        except Exception:
+            logger.exception("Subject search failed for chapter %s.", lecture.pk)
+            failed.append(lecture.title)
+            continue
+        if result:
+            answers.setdefault(normalize_source_text(result["draft"]["answer"]), (lecture, result))
+    if failed:
+        context["search_warning"] = "Could not search: " + ", ".join(failed)
+    if len(answers) > 1:
+        context["search_message"] = "Chapters returned different answers. Choose one chapter to narrow the search."
+    elif not answers:
+        context["search_message"] = "No supported answer found in the chapters searched."
+    else:
+        lecture, result = next(iter(answers.values()))
+        result["save_token"] = _search_draft_token(request.user, lecture, result)
+        context["search_result"] = {"lecture": lecture, "answer": result["draft"]["answer"],
+                                    "excerpt": result["text"], "token": result["save_token"]}
+    return context
+
+
+@login_required(login_url="teacher_login")
+@require_http_methods(["GET", "HEAD", "POST"])
+def teacher_subject(request, subject_id):
+    if get_user_role(request.user) != "teacher":
+        return HttpResponseForbidden("Teachers only.")
+    subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+    own_lectures = CourseMaterial.objects.filter(teacher=request.user)
+    lectures = list(own_lectures.filter(subject=subject).order_by("pk"))
+    available = own_lectures.filter(subject__isnull=True).order_by("title", "pk")
+    selection = request.POST.get("selection", "all")
+    selected = set()
+    count_fields = [
+        {"name": name, "title": title, "value": request.POST.get(name, "1")}
+        for _, name, title in _SUBJECT_COUNT_FIELDS
+    ]
+    tool = request.GET.get("tool", "chapters")
+    action = request.POST.get("action") if request.method == "POST" else None
+    tool = {"search": "search", "generate": "generate"}.get(action, tool)
+    if tool not in {"chapters", "search", "generate", "review"}:
+        raise Http404
+    context = {
+        "subject": subject, "lectures": lectures, "available": available, "tool": tool,
+        "selection": selection, "count_fields": count_fields, "selected": selected,
+    }
+    stored = SavedQuestionDraft.objects.filter(material__in=lectures)
+    if tool == "search":
+        context["search_saved"] = stored.filter(origin=SavedQuestionDraft.Origin.SEMANTIC).select_related("material")
+    elif tool == "generate":
+        context["saved_groups"] = _subject_question_groups(stored.filter(origin=SavedQuestionDraft.Origin.GENERATED))
+    elif tool == "review" and request.method in {"GET", "HEAD"}:
+        return _render_question_review(request, subject=subject)
+    if request.method == "POST":
+        if action == "attach":
+            changed = available.filter(pk=request.POST.get("material", "")).update(subject=subject) if (
+                re.fullmatch(r"[0-9]{1,18}", request.POST.get("material", ""))
+            ) else 0
+            if changed:
+                messages.success(request, "Lecture added to this subject.")
+            else:
+                messages.error(request, "Choose one of your lectures that is not already in a subject.")
+            return redirect("teacher_subject", subject.pk)
+        if action == "save":
+            return _save_subject_drafts(request, subject, lectures)
+        if action == "search":
+            context.update(_search_subject(request, lectures))
+            return render(request, "teacher_subject.html", context)
+        if action != "generate":
+            return HttpResponseBadRequest("Unknown subject action.")
+        try:
+            if selection not in {"all", "selected"}:
+                raise ValueError("Choose how to select lectures.")
+            if selection == "selected":
+                chosen = request.POST.getlist("lectures")
+                if any(not re.fullmatch(r"[0-9]{1,18}", pk) for pk in chosen):
+                    raise ValueError("Select valid lectures from this subject.")
+                selected.update(map(int, chosen))
+                if selected - {lecture.pk for lecture in lectures}:
+                    raise ValueError("Select valid lectures from this subject.")
+                lectures = [lecture for lecture in lectures if lecture.pk in selected]
+            if not lectures:
+                raise ValueError("Select at least one lecture from this subject.")
+            try:
+                requested = {kind: int(request.POST.get(name) or 0) for kind, name, _ in _SUBJECT_COUNT_FIELDS}
+            except ValueError:
+                raise ValueError("Enter valid question counts.") from None
+            if not any(requested.values()) or any(not 0 <= n <= 20 for n in requested.values()):
+                raise ValueError("Enter 0 to 20 questions per type and request at least one question.")
+        except ValueError as error:
+            context["error"] = str(error)
+        else:
+            context["result"] = _subject_batch(request, subject, lectures, requested)
+    return render(request, "teacher_subject.html", context)
+
+
+def _subject_review_url(subject):
+    return reverse("teacher_subject", args=[subject.pk]) + "?tool=review"
+
+
+def _subject_drafts(subject, teacher):
+    return SavedQuestionDraft.objects.filter(material__subject=subject, material__teacher=teacher).select_related("material")
+
+
+def _subject_approved(subject, teacher):
+    return _subject_drafts(subject, teacher).filter(status=SavedQuestionDraft.Status.APPROVED).order_by("pk")
+
+
+@login_required(login_url="teacher_login")
+@require_POST
+def subject_exam_setup(request, subject_id, action):
+    if get_user_role(request.user) != "teacher":
+        return HttpResponseForbidden("Teachers only.")
+    subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+    target = _subject_review_url(subject)
+    if action == "details":
+        form = SubjectExamForm(request.POST)
+        if not form.is_valid():
+            return _render_question_review(request, subject=subject, exam_form=form)
+        SubjectExamSettings.objects.update_or_create(course=subject, defaults=form.cleaned_data)
+        messages.success(request, "Exam details saved.")
+        return redirect(target + "#review-export")
+    if action not in {"marks", "publish", "close"}:
+        raise Http404
+    with transaction.atomic():
+        exam = SubjectExamSettings.objects.select_for_update().filter(course=subject).first()
+        if not exam:
+            messages.error(request, "Save the exam details first.")
+            return redirect(target + "#review-export")
+        if action == "close":
+            exam.access_code = None
+            exam.save(update_fields=["access_code"])
+            messages.success(request, "Exam closed. The code no longer opens the exam.")
+            return redirect(target + "#class-publish")
+        approved = list(_subject_approved(subject, request.user).select_for_update())
+        if not approved:
+            messages.error(request, "Approve at least one question first.")
+            return redirect(target + "#saved-questions")
+        if action == "marks":
+            form = ExamMarksForm(request.POST, approved=approved)
+            if not form.is_valid():
+                return _render_question_review(request, subject=subject, marks_form=form)
+            for draft in approved:
+                draft.exam_marks = form.cleaned_data[f"marks_{draft.pk}"]
+            SavedQuestionDraft.objects.bulk_update(approved, ["exam_marks"])
+            issue = exam_marks_issue(approved, exam.total_marks)
+            messages.info(request, "Marks saved. " + issue if issue else "Marks saved. The total matches.")
+            return redirect(target + "#marks-allocation")
+        issue = exam_marks_issue(approved, exam.total_marks)
+        if issue or any(q.shared_for_practice for q in approved):
+            messages.error(request, issue or "Remove approved questions from student practice before publishing them as an exam.")
+            return redirect(target + "#class-publish")
+        if exam.access_code:
+            messages.error(request, "Close the current exam before publishing a new version.")
+            return redirect(target + "#class-publish")
+        preferred = request.POST.get("class_code", subject.preferred_exam_code).strip().upper()
+        if preferred and (not re.fullmatch(r"[A-Z0-9]{5,12}", preferred)
+                          or not re.search(r"[A-Z]", preferred) or not re.search(r"[0-9]", preferred)):
+            messages.error(request, "Enter 5 to 12 characters containing letters and numbers, or leave it blank.")
+            return redirect(target + "#class-publish")
+        exam.published_exam = {
+            "version": token_urlsafe(9),
+            "subject": exam.subject, "instructor": exam.instructor, "duration": exam.duration_minutes,
+            "total": format_marks(exam.total_marks),
+            "questions": [
+                {"id": q.pk, "kind": q.kind, "question": q.question, "options": q.options,
+                 "answer": q.answer, "correction": q.correction, "marks": format_marks(q.exam_marks)}
+                for _, items, _ in exam_question_groups(approved) for q in items
+            ],
+        }
+        for _ in range(1 if preferred else 5):
+            exam.access_code = preferred or "".join(choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(10))
+            try:
+                with transaction.atomic():
+                    exam.save(update_fields=["access_code", "published_exam"])
+                break
+            except IntegrityError:
+                continue
+        else:
+            messages.error(request, "That code is already in use. Choose another." if preferred else "Could not create a unique code. Try again.")
+            return redirect(target + "#class-publish")
+        if subject.preferred_exam_code != preferred:
+            subject.preferred_exam_code = preferred
+            subject.save(update_fields=["preferred_exam_code"])
+    messages.success(request, "Exam published. Share only the class code with students.")
+    return redirect(target + "#class-publish")
+
+
+@login_required(login_url="teacher_login")
+@require_safe
+@never_cache
+def subject_exam_export(request, subject_id, version):
+    if get_user_role(request.user) != "teacher":
+        return HttpResponseForbidden("Teachers only.")
+    subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+    if version not in {"questions", "answer-key"}:
+        raise Http404
+    approved = list(_subject_approved(subject, request.user))
+    exam = SubjectExamSettings.objects.filter(course=subject).first()
+    if not exam or not approved or exam_marks_issue(approved, exam.total_marks):
+        messages.error(request, "Save the exam details and matching marks before downloading.")
+        return redirect(_subject_review_url(subject) + "#review-export")
+    file = build_review_docx(subject, approved, exam, include_answers=version == "answer-key")
+    title = slugify(exam.subject) or f"subject-{subject.pk}"
+    return FileResponse(file, as_attachment=True, filename=f"{title}-{version}.docx")
+
+
+@login_required(login_url="teacher_login")
+@require_safe
+@never_cache
+def subject_exam_submissions(request, subject_id):
+    if get_user_role(request.user) != "teacher":
+        return HttpResponseForbidden("Teachers only.")
+    subject = get_object_or_404(Subject, pk=subject_id, teacher=request.user)
+    attempts = SubjectExamSubmission.objects.filter(exam__course=subject).select_related("student").order_by("-submitted_at")
+    return render(request, "subject_exam_submissions.html", {"subject": subject, "attempts": attempts})
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def student_class_exam(request):
+    key = "class_exam_code"
+    action = request.POST.get("action") if request.method == "POST" else ""
+    error = ""
+    if action == "open":
+        student = request.user
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "")
+        if username or password or not student.is_authenticated:
+            student = authenticate(request, username=username, password=password)
+        if student is None or not student.is_authenticated or get_user_role(student) != "student":
+            return render(request, "student_class_exam.html", {"error": "Invalid student username or password.", "username": username})
+        code = request.POST.get("class_code", "").strip().upper()
+        exam = SubjectExamSettings.objects.filter(access_code=code).first() if re.fullmatch(r"[A-Z0-9]{5,12}", code) else None
+        if exam and exam.published_exam.get("questions"):
+            if username or password:
+                login(request, student)
+            request.session[key] = [code, exam.published_exam.get("version", code)]
+            return redirect("student_class_exam")
+        request.session.pop(key, None)
+        return render(request, "student_class_exam.html", {"error": "Invalid or closed class code.", "username": username})
+    if not request.user.is_authenticated or get_user_role(request.user) != "student":
+        return render(request, "student_class_exam.html")
+    if action == "leave":
+        request.session.pop(key, None)
+        return redirect("student_class_exam")
+    session_entry = request.session.get(key)
+    if isinstance(session_entry, list) and len(session_entry) == 2:
+        code, version = session_entry
+    else:
+        code = version = session_entry
+    exam = SubjectExamSettings.objects.filter(access_code=code).first() if code else None
+    if not exam or not exam.published_exam.get("questions") or exam.published_exam.get("version", code) != version:
+        request.session.pop(key, None)
+        return render(request, "student_class_exam.html", {"error": error})
+    questions = exam.published_exam["questions"]
+    attempt = SubjectExamSubmission.objects.filter(exam=exam, student=request.user, version=version).first()
+    if action == "submit" and not attempt:
+        responses = {}
+        for row in questions:
+            value = request.POST.get(f"q_{row['id']}", "").strip()
+            valid_choices = row["options"] if row["kind"] == "mcq" else ["True", "False"] if row["kind"] == "true_false" else None
+            if len(value) > 4000 or (valid_choices is not None and value and value not in valid_choices):
+                return HttpResponseBadRequest("The submitted answer is not valid for this question.")
+            responses[str(row["id"])] = {
+                "question": row["question"], "response": value,
+                "mark": row["marks"] if valid_choices is not None and value == row["answer"] else "0" if valid_choices is not None else None,
+            }
+        summary = _class_exam_summary(exam, responses)
+        with transaction.atomic():
+            active = SubjectExamSettings.objects.select_for_update().filter(pk=exam.pk, access_code=code).first()
+            if not active or active.published_exam.get("version", code) != version:
+                return redirect("student_class_exam")
+            SubjectExamSubmission.objects.get_or_create(
+                exam=exam, student=request.user, version=version, defaults={"answers": responses, "result_summary": summary},
+            )
+        return redirect("student_class_exam")
+    display = {k: exam.published_exam[k] for k in ("subject", "instructor", "duration", "total")}
+    public_questions = [
+        {k: row[k] for k in ("id", "kind", "question", "options", "marks")} for row in questions
+    ] if not attempt else []
+    return render(request, "student_class_exam.html", {
+        "exam": display, "questions": public_questions, "submitted": attempt,
+        "result": _stored_class_exam_summary(attempt) if attempt else None,
+    })
+
+def _class_exam_summary(exam, answers):
+    snapshot = exam.published_exam
+    rows = snapshot.get("questions", [])
+    origins = SavedQuestionDraft.objects.filter(
+        pk__in=[row["id"] for row in rows], material__subject=exam.course,
+        material__teacher_id=exam.course.teacher_id,
+    ).select_related("material").in_bulk()
+    references = {}
+    feedback = []
+    review = []
+    auto_marks = auto_total = written_total = Decimal("0")
+    correct_count = objective_count = written_count = 0
+    for number, row in enumerate(rows, start=1):
+        maximum = Decimal(row["marks"])
+        saved = answers.get(str(row["id"]), {})
+        value = saved.get("response", "")
+        written = row["kind"] == "essay"
+        correct = None if written else bool(value) and value == row["answer"]
+        mark = maximum if correct else Decimal("0")
+        if written:
+            written_count += 1
+            written_total += maximum
+        else:
+            objective_count += 1
+            auto_total += maximum
+            auto_marks += mark
+            correct_count += int(correct)
+        status = ("Compare your answer" if value else "Unanswered - short answer") if written else (
+            "Correct" if correct else "Incorrect" if value else "Unanswered"
+        )
+        location = ""
+        correction = row.get("correction", "")
+        origin = origins.get(row["id"])
+        if (written or not correct) and origin and (origin.question, origin.answer) == (row["question"], row["answer"]):
+            material = origin.material
+            location = f"Review chapter: {material.title}."
+            if material.pk not in references:
+                references[material.pk] = None
+                try:
+                    if material.file:
+                        references[material.pk] = PracticeReferences(
+                            read_course_file(material.file.path), Path(material.file.name).suffix.lower(),
+                        )
+                except (ValueError, OSError):
+                    logger.info("Exam source unavailable for chapter %s.", material.pk)
+            locator = references[material.pk]
+            if locator:
+                page_label = locator.locate(origin)
+                if page_label:
+                    location += " " + page_label.rstrip(".") + "."
+            correction = correction or origin.correction
+        item = {"number": number, "question": row["question"], "chosen": value, "answer": row["answer"],
+                "written": written, "status": status, "correction": correction, "location": location}
+        feedback.append(item)
+        if correct is False or (written and not value):
+            review.append(item)
+    return {"revision": 2, "subject": snapshot.get("subject", exam.subject),
+            "instructor": snapshot.get("instructor", exam.instructor),
+            "exam_total": snapshot.get("total", format_marks(exam.total_marks)),
+            "score": format_marks(auto_marks), "auto_total": format_marks(auto_total),
+            "written_total": format_marks(written_total), "written_count": written_count,
+            "objective_count": objective_count, "incorrect_count": objective_count - correct_count,
+            "correct_count": correct_count, "review": review, "feedback": feedback}
+
+
+def _stored_class_exam_summary(attempt):
+    snapshot = attempt.exam.published_exam
+    version = snapshot.get("version") or attempt.exam.access_code
+    previous = attempt.result_summary or {}
+    if previous.get("revision") == 2 or version != attempt.version:
+        if not previous:
+            return None
+        summary = previous.copy()
+    else:
+        summary = _class_exam_summary(attempt.exam, attempt.answers)
+        SubjectExamSubmission.objects.filter(pk=attempt.pk, result_summary=previous).update(result_summary=summary)
+    summary["completed_at"] = timezone.localtime(attempt.submitted_at).strftime("%Y-%m-%d %H:%M %Z")
+    return summary
+
+
+@login_required(login_url="student_login")
+@never_cache
+@require_safe
+def student_class_exam_pdf(request, attempt_id):
+    if get_user_role(request.user) != "student":
+        return HttpResponseForbidden("Students only.")
+    attempt = get_object_or_404(
+        SubjectExamSubmission.objects.select_related("exam", "exam__course"), pk=attempt_id, student=request.user,
+    )
+    summary = _stored_class_exam_summary(attempt)
+    if not summary:
+        raise Http404
+    pdf = build_class_exam_result_pdf(request.user.get_username(), summary)
+    filename = (slugify(summary["subject"], allow_unicode=True)[:65] or "class-exam") + "-result.pdf"
+    return FileResponse(pdf, as_attachment=request.GET.get("view") != "inline",
+                        filename=filename, content_type="application/pdf")

@@ -1,0 +1,63 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Class Exam{% endblock %}
+{% block brand_url %}{% url 'student_class_exam' %}{% endblock %}
+{% block extra_styles %}
+<style>
+.practice-card{margin:14px 0}.practice-card legend{padding-inline:8px;font-weight:740}
+.practice-card label{display:block;padding:7px 3px;cursor:pointer}
+.practice-card input{accent-color:var(--teal);margin-inline-end:7px}
+.practice-card textarea{width:100%;border:1px solid #8fa7b5;border-radius:9px;padding:10px;font:inherit}
+.practice-card .errorlist,.practice-error{color:#903128}
+.practice-answer{margin:6px 0;white-space:pre-wrap}
+.practice-summary{border-left:4px solid var(--teal)}
+.practice-summary .section-head{margin-bottom:12px}
+.score-grid{margin:12px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+.score-grid .score-card{padding:12px 14px;border-radius:12px;background:#e9f8f2;border:1px solid #b7e0d3;color:#115447}
+.score-grid .to-review{background:#fff3df;border-color:#f0d5ac;color:#783c0d}
+.score-grid .written-review{background:#edf4fc;border-color:#cbddef;color:#274e73}
+.score-card dt{font-weight:700;font-size:.88rem}.score-card dd{margin:2px 0 0;font-size:1.45rem;font-weight:800}
+.review-jumps{display:flex;gap:7px;flex-wrap:wrap;list-style:none;padding:0;margin:7px 0 0}
+.review-jumps .btn{padding:6px 11px;min-height:44px}
+.practice-result{scroll-margin-block-start:18px}
+.practice-result:target{outline:3px solid var(--teal);outline-offset:2px}
+.practice-result.needs-review{border-left:4px solid #a85d1e}
+.practice-result.needs-review .eyebrow{color:#834311}
+</style>
+{% endblock %}
+{% block content %}
+<section class="hero"><p class="eyebrow">Student exam</p><h1>{% if exam %}{{ exam.subject }}{% else %}Enter Class Code{% endif %}</h1>
+{% if exam %}<p>Instructor: {{ exam.instructor }} · Planned duration: {{ exam.duration }} minutes · Total: {{ exam.total }} marks</p>{% else %}<p>Use the class code shared by your instructor.</p>{% endif %}</section>
+<section class="section card">
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if not exam %}
+<form method="post">{% csrf_token %}
+<div class="field section"><label for="exam-user">Username</label>
+<input id="exam-user" name="username" maxlength="150" required autocomplete="username" value="{{ username|default:'' }}"></div>
+<div class="field"><label for="exam-password">Password</label>
+<input id="exam-password" name="password" type="password" required autocomplete="current-password"></div>
+<div class="field"><label for="class-code">Class code</label>
+<input id="class-code" name="class_code" maxlength="12" required autocapitalize="characters" autocomplete="off"></div>
+<button type="submit" name="action" value="open" class="btn primary">Sign in and open exam</button></form>
+{% elif submitted %}
+<h2>Exam submitted</h2>
+<p>Your answers were sent to the instructor. You cannot submit this version again.</p>
+{% if result %}{% include "class_exam_feedback.html" %}{% endif %}
+{% else %}
+<form method="post">{% csrf_token %}
+{% for question in questions %}
+<fieldset class="field section"><legend>{{ forloop.counter }}. {{ question.question }} ({{ question.marks }} marks)</legend>
+{% if question.kind == "mcq" %}
+{% for option in question.options %}<label><input style="width:auto;min-height:auto" type="radio" name="q_{{ question.id }}" value="{{ option }}"> {{ option }}</label>{% endfor %}
+{% elif question.kind == "true_false" %}
+<label><input style="width:auto;min-height:auto" type="radio" name="q_{{ question.id }}" value="True"> True</label>
+<label><input style="width:auto;min-height:auto" type="radio" name="q_{{ question.id }}" value="False"> False</label>
+{% else %}<label for="q_{{ question.id }}">Your answer</label><textarea id="q_{{ question.id }}" name="q_{{ question.id }}" maxlength="4000" rows="4"></textarea>{% endif %}
+</fieldset>
+{% endfor %}
+<p>Submitting sends your answers once. Any unanswered questions will be left blank.</p>
+<button type="submit" name="action" value="submit" class="btn primary">Submit Exam</button>
+</form>
+{% endif %}
+{% if exam %}<form method="post" class="section">{% csrf_token %}<button type="submit" name="action" value="leave" class="btn secondary">Exit exam</button></form>{% endif %}
+</section>
+{% endblock %}

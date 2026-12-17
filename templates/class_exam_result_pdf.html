@@ -1,0 +1,23 @@
+<html lang="en"><body>
+<p class="caption">SMART EXAM SYSTEM / CLASS EXAM</p>
+<h1>Exam Result</h1>
+<p><strong>Student:</strong> {{ student_name }}</p>
+<p><strong>Subject:</strong> {{ result.subject }}</p>
+<p><strong>Instructor:</strong> {{ result.instructor }}</p>
+<p><strong>Submitted:</strong> {{ result.completed_at }}</p>
+{% if result.objective_count %}
+<p class="score"><strong>Score: {{ result.score }} / {{ result.auto_total }}</strong></p>
+<p>Automatically graded marks; {{ result.correct_count }} of {{ result.objective_count }} correct.</p>
+{% else %}<p>No automatically graded questions.</p>{% endif %}
+{% if result.written_count %}
+<p><strong>Final grade out of {{ result.exam_total }} is pending.</strong> Short answers not graded: {{ result.written_count }}{% if result.written_total %} ({{ result.written_total }} marks){% endif %}.</p>
+{% endif %}
+<h2>Review your answers</h2>
+{% for item in result.feedback|default:result.review %}
+<p><strong>Question {{ item.number }}: {{ item.status }}</strong><br>{{ item.question }}<br>
+<strong>Your answer:</strong> {{ item.chosen|default:"No answer" }}
+{% if item.answer %}<br><strong>{% if item.written %}Model answer{% else %}Correct answer{% endif %}:</strong> {{ item.answer }}{% endif %}
+{% if item.correction %}<br>{{ item.correction }}{% endif %}
+{% if item.location %}<br>{{ item.location }}{% endif %}</p>
+{% endfor %}
+</body></html>

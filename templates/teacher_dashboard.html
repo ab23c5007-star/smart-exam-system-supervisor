@@ -12,12 +12,25 @@
     <p class="eyebrow">Teacher workspace</p>
     <h1 id="page-title">Teacher Dashboard</h1>
     <p>Welcome, {{ request.user.username }}. Upload your lectures, explore the content, and draft questions for your next assessment.</p>
+    <a class="btn secondary" href="{% url 'teacher_subjects' %}">My Subjects</a>
     <a class="btn" href="{% url 'upload_material' %}"><span aria-hidden="true">＋</span> Upload Course Material</a>
 </section>
 {% for message in messages %}<div class="section card feedback{% if message.level >= 30 %} alert{% endif %}" role="status">{{ message }}</div>{% endfor %}
+<section class="section" aria-labelledby="subjects-title">
+  <div class="section-head"><div><p class="eyebrow">Grouped by subject</p><h2 id="subjects-title">My Subjects</h2></div></div>
+  <div class="grid">
+    {% for subject in subjects %}
+    <article class="card material">
+      <span class="badge">{{ subject.lecture_count }} chapter{{ subject.lecture_count|pluralize }}</span>
+      <h3>{{ subject.title }}</h3>
+      <a class="btn primary" href="{% url 'teacher_subject' subject.pk %}">Open subject</a>
+    </article>
+    {% empty %}<div class="card"><p>No subjects yet.</p><a href="{% url 'teacher_subjects' %}">Create a subject</a></div>{% endfor %}
+  </div>
+</section>
 <section class="section" aria-labelledby="library-title" id="course-materials">
     <div class="section-head">
-        <div><p class="eyebrow">Your library</p><h2 id="library-title">Course Materials</h2><p>Choose a material to process, search, or use for question generation.</p></div>
+        <div><p class="eyebrow">Your library</p><h2 id="library-title">Ungrouped lectures</h2><p>Chapters already in a subject are shown only inside that subject.</p></div>
         {% if materials %}<span class="badge">{{ materials|length }} uploaded</span>{% endif %}
     </div>
     {% if materials %}
@@ -40,7 +53,7 @@
     </div>
     {% else %}
     <div class="card empty">
-        <h3>No materials yet</h3>
+        <h3>No ungrouped lectures</h3>
         <p>Upload a PDF, Word document, or PowerPoint file to start creating questions from your own teaching material.</p>
         <a class="btn secondary" href="{% url 'upload_material' %}">Upload your first material</a>
     </div>

@@ -10,6 +10,7 @@
 </style>
 {% endblock %}
 {% block content %}
+{% if material.subject %}<p><a class="crumb" href="{% url 'teacher_subject' material.subject_id %}">&larr; Back to {{ material.subject.title }}</a></p>{% endif %}
 <a class="crumb" href="{% url 'teacher_dashboard' %}">← Back to Dashboard</a>
 <section class="hero" aria-labelledby="page-title">
     <p class="eyebrow">Assessment studio</p>
@@ -67,7 +68,7 @@
         {% if has_draft_items %}
             <p class="muted">Check every question, answer, and option against the lecture before using it in an exam.</p>
         {% else %}
-            <p>No new questions met the checks for the selected types. Saved questions are still available in Review Questions.</p>
+            <p>No new drafts are shown. Open the saved list for the question type below.</p>
         {% endif %}
         <form method="post" action="{% url 'save_generated_drafts' material.pk %}" id="draft-output">
             {% csrf_token %}
@@ -98,6 +99,27 @@
     {% else %}
         <p>Generated questions will appear here. Review the drafts before using them in an exam.</p>
     {% endif %}
+</section>
+<section class="section card" aria-labelledby="saved-generation-title">
+    <h2 id="saved-generation-title">Previously saved questions</h2>
+    <p class="muted">Open one type at a time. Search questions are kept in Semantic Search.</p>
+    {% for group in saved_groups %}
+    <details class="batch-question saved-generation" name="saved-generation-types" data-kind="{{ group.kind }}">
+        <summary class="btn secondary">Previously saved: {{ group.title }} ({{ group.questions|length }})</summary>
+        {% for draft in group.questions %}
+        <article class="batch-question">
+            <span class="badge">{{ draft.get_status_display }}</span>
+            <p><strong>{{ draft.question }}</strong></p>
+            {% if draft.options %}<ol type="A">{% for option in draft.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
+            <p><strong>Answer:</strong> {{ draft.answer }}</p>
+            {% if draft.correction %}<p><strong>Correction:</strong> {{ draft.correction }}</p>{% endif %}
+        </article>
+        {% empty %}
+        <p class="hint">No previously saved questions of this type.</p>
+        {% endfor %}
+    </details>
+    {% endfor %}
+    <p class="row"><a class="btn secondary" href="{% url 'review_questions' material.pk %}">Review all questions</a></p>
 </section>
 {% endblock %}
 {% block scripts %}

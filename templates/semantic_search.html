@@ -11,14 +11,18 @@
 .search-panel{margin-top:21px;padding:clamp(18px,3vw,29px)}.search-panel h2{margin-bottom:6px}.search-form{margin-top:17px}.search-form label{display:block;font-size:.89rem;font-weight:750;margin-bottom:7px}
 .search-input-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}.search-input{position:relative;min-width:0}.search-input svg{position:absolute;top:50%;left:14px;transform:translateY(-50%);color:#31766d;pointer-events:none}
 .search-input input{width:100%;min-width:0;min-height:52px;padding:10px 14px 10px 43px;border:1px solid #9db7c1;border-radius:11px;background:#f7fbfc;color:var(--ink);font:inherit}.search-input input:focus{background:#fff;border-color:var(--teal)}.search-submit{padding-inline:25px;font-size:1rem}.search-hint{margin-top:8px}
-.search-results{margin-top:29px}.results-count{white-space:nowrap}.search-result-list{display:grid;gap:12px;list-style:none;padding:0;margin:0}.result-chunk{background:white;border:1px solid var(--line);border-left:4px solid #6eaaa1;border-radius:15px;box-shadow:0 5px 18px #16324a0b;overflow:hidden}.search-result-list li:first-child .result-chunk{border-left-color:#087567}
+.search-results{margin-top:29px}
 
-.chunk-num{display:grid;place-items:center;aspect-ratio:1;border-radius:12px;background:#e0f2ec;color:#0c5f53;font-weight:800;font-variant-numeric:tabular-nums}.chunk-name{font-weight:800}
+
 .chunk-full{margin:0 17px 15px;padding:13px 15px;border:1px solid #dae7ec;border-radius:10px;background:#f6fafc;color:#263e51;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
 .search-state{margin-top:19px;padding:23px;border:1px dashed #b7ced2;border-radius:16px;display:flex;align-items:center;gap:14px;background:#f7fbfb}.state-icon{display:grid;place-items:center;width:43px;height:43px;flex:none;border-radius:12px;background:#dff1ec;color:#0e665a}.search-state strong{display:block}.search-state p{color:var(--muted);font-size:.92rem;margin-top:3px}
 @media(max-width:650px){.search-hero{grid-template-columns:1fr;gap:0}.search-illustration{display:none}.search-input-row{grid-template-columns:1fr}.search-submit{width:100%}.chunk-full{margin-inline:11px}.search-state{padding:16px}}
-.chunk-heading{display:flex;align-items:center;gap:11px;padding:15px 17px 0;margin-bottom:12px}.chunk-heading .chunk-num{width:44px;flex:none}.chunk-draft-badge{margin-inline-start:auto;align-self:center}.chunk-controls{display:flex;flex-wrap:wrap;gap:8px;padding:0 17px 15px}.chunk-controls button[aria-expanded="true"]{background:var(--teal);color:#fff;border-color:var(--teal)}.chunk-answer{margin:0 17px 15px;border:1px solid #c3ddd5;border-radius:11px;background:#f2faf7;padding:13px 15px;overflow-wrap:anywhere}.draft-question{font-weight:750}.answer-label{margin-top:10px;margin-bottom:3px}.draft-answer{white-space:pre-line}@media(max-width:390px){.chunk-controls{padding-inline:11px;gap:6px}.chunk-controls button{font-size:.82rem;padding-inline:9px}.chunk-answer{margin-inline:11px}}
+.draft-question{font-weight:750}.answer-label{margin-top:10px;margin-bottom:3px}.draft-answer{white-space:pre-line}
 .draft-save{margin-top:14px}
+.lecture-answer{border-left:4px solid var(--teal)}
+.answer-text{margin:8px 0 17px;font-size:1.12rem}
+.answer-source summary{color:var(--teal);font-weight:700;cursor:pointer}
+.answer-source .chunk-full{margin:9px 0 0}
 .saved-drafts{margin-top:29px;padding:clamp(16px,3vw,26px)}
 .saved-draft-list{display:grid;gap:12px;list-style:none;margin:13px 0 0;padding:0}
 .saved-draft-item{padding:14px;border:1px solid var(--line);border-radius:11px;overflow-wrap:anywhere}
@@ -29,12 +33,13 @@
 </style>
 {% endblock %}
 {% block content %}
+{% if material.subject %}<p><a class="crumb" href="{% url 'teacher_subject' material.subject_id %}">&larr; Back to {{ material.subject.title }}</a></p>{% endif %}
 <a class="crumb search-breadcrumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>
 <section class="hero search-hero" aria-labelledby="search-title">
   <div>
     <p class="eyebrow">Teacher workspace / Lecture tools</p>
     <h1 id="search-title">Semantic Search</h1>
-    <p>Ask a question about this lecture or enter a topic. Explore the matching excerpts one chunk at a time.</p>
+    <p>Ask a direct question about this lecture. Get one answer with the supporting excerpt.</p>
     <div class="lecture-chip">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>{{ material.title }}</span>
@@ -50,79 +55,61 @@
   </svg>
 </section>
 <section class="card search-panel" aria-labelledby="search-panel-title">
-  <p class="eyebrow">01 / Enter a topic</p>
+  <p class="eyebrow">01 / Ask a question</p>
   <h2 id="search-panel-title">Search this lecture</h2>
   <p class="muted">Results come from the selected lecture.</p>
   <form method="post" class="search-form" id="lecture-search-form">
     {% csrf_token %}
-    <label for="question">Question or topic</label>
+    <label for="question">Your question</label>
     <div class="search-input-row">
       <div class="search-input">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5" stroke-linecap="round"/></svg>
-        <input type="text" id="question" name="question" placeholder="Enter a question or topic" value="{{ question }}" aria-describedby="search-hint" required>
+        <input type="text" id="question" name="question" placeholder="Ask a direct question" value="{{ question }}" aria-describedby="search-hint" maxlength="500" required>
       </div>
       <button type="submit" class="btn primary search-submit">Search lecture</button>
     </div>
-    <p class="hint search-hint" id="search-hint">Try a keyword, an acronym, or a full question.</p>
+    <p class="hint search-hint" id="search-hint">Use a specific question about the selected lecture.</p>
   </form>
 </section>
 <section class="search-results" aria-labelledby="results-title">
   <div class="section-head">
-    <div><p class="eyebrow">02 / Read the source</p><h2 id="results-title">Search Results</h2>
-    {% if results %}<p>Matches for <strong>&ldquo;{{ question }}&rdquo;</strong>. Choose Question &amp; Answer for a draft, or Chunk for the original text.</p>{% endif %}</div>
-    {% if results %}<span class="badge results-count">{{ results|length }} chunk{{ results|length|pluralize }}</span>{% endif %}
+    <div><p class="eyebrow">02 / Lecture answer</p><h2 id="results-title">Answer</h2></div>
   </div>
-  {% if results %}
-  <ol class="search-result-list">
-    {% for result in results %}
-    <li class="result-chunk">
-      <div class="chunk-heading">
-        <span class="chunk-num" aria-hidden="true">{{ forloop.counter|stringformat:"02d" }}</span>
-        <span class="chunk-name">Chunk {{ forloop.counter }}</span>
-        {% if result.draft %}<span class="badge chunk-draft-badge">Draft</span>{% endif %}
-      </div>
-      <div class="chunk-controls">
-        <button type="button" class="btn secondary" data-chunk-toggle aria-expanded="false" aria-controls="source-{{ forloop.counter }}">Chunk</button>
-        <button type="button" class="btn secondary" data-chunk-toggle aria-expanded="{% if forloop.first and result.draft %}true{% else %}false{% endif %}" aria-controls="qa-{{ forloop.counter }}">Question &amp; Answer</button>
-      </div>
-      <div class="chunk-full" id="source-{{ forloop.counter }}" hidden>{{ result.text }}</div>
-      <div class="chunk-answer" id="qa-{{ forloop.counter }}"{% if not forloop.first or not result.draft %} hidden{% endif %}>
-        {% if result.draft %}
-          <p class="eyebrow">Draft question</p>
-          <p class="draft-question">{{ result.draft.question }}</p>
-          <p class="eyebrow answer-label">Answer</p>
-          <p class="draft-answer">{{ result.draft.answer }}</p>
-          <form class="draft-save" method="post" action="{% url 'save_search_draft' material.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="draft_token" value="{{ result.save_token }}">
-            <button type="submit" class="btn primary">Save draft</button>
-          </form>
-        {% else %}
-          <p class="hint">No new, supported question from this chunk for your search.</p>
-        {% endif %}
-      </div>
-    </li>
-    {% endfor %}
-  </ol>
+  {% if result %}
+  <article class="card search-panel lecture-answer" aria-label="Supported answer">
+    <p class="draft-question">{{ question }}</p>
+    <p class="draft-answer answer-text">{{ result.draft.answer }}</p>
+    <details class="answer-source">
+      <summary>Supporting excerpt</summary>
+      <blockquote class="chunk-full">{{ result.text }}</blockquote>
+    </details>
+    <form class="draft-save" method="post" action="{% url 'save_search_draft' material.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="draft_token" value="{{ result.save_token }}">
+      <button type="submit" class="btn primary">Save draft</button>
+    </form>
+  </article>
   {% else %}
   <div class="search-state" role="status">
     <span class="state-icon" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5" stroke-linecap="round"/></svg></span>
     {% if question %}
-    <div><strong>No matching chunks</strong><p>Try a shorter phrase or a keyword from this lecture.</p></div>
+    <div><strong>No supported answer found in this lecture.</strong><p>Try asking a more specific question using a term from the lecture.</p></div>
     {% else %}
-    <div><strong>Ready to search</strong><p>Matching excerpts will appear here after you search.</p></div>
+    <div><strong>Ready to search</strong><p>A supported answer will appear here after you search.</p></div>
     {% endif %}
   </div>
   {% endif %}
 </section>
 <section id="saved-drafts" class="card saved-drafts" aria-labelledby="saved-drafts-title">
   <p class="eyebrow">03 / Keep for later</p>
-  <h2 id="saved-drafts-title">Saved drafts</h2>
-  <p class="muted">Questions saved for this lecture. New questions start as drafts.</p>
+  <h2 id="saved-drafts-title">Saved search questions</h2>
+  <p class="muted">Only questions saved from Semantic Search appear here.</p>
   <p class="draft-save"><a class="btn secondary" href="{% url 'review_questions' material.pk %}">Review Questions</a></p>
   {% for message in messages %}
     <p class="draft-notice {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
+  <details class="answer-source draft-save">
+    <summary>Previously saved questions ({{ saved_drafts|length }})</summary>
   {% if saved_drafts %}
     <ul class="saved-draft-list">
     {% for draft in saved_drafts %}
@@ -139,22 +126,8 @@
     {% endfor %}
     </ul>
   {% else %}
-    <p class="hint">No drafts saved yet. Use Save draft in a Question &amp; Answer card.</p>
+    <p class="hint">No drafts saved yet. Use Save draft when an answer has a supporting excerpt.</p>
   {% endif %}
+  </details>
 </section>
-{% endblock %}
-{% block scripts %}
-<script>
-document.querySelectorAll('.result-chunk').forEach(card => {
-  const controls = [...card.querySelectorAll('[data-chunk-toggle]')];
-  controls.forEach(button => button.addEventListener('click', () => {
-    const open = button.getAttribute('aria-expanded') !== 'true';
-    controls.forEach(control => {
-      const active = control === button && open;
-      control.setAttribute('aria-expanded', String(active));
-      document.getElementById(control.getAttribute('aria-controls')).hidden = !active;
-    });
-  }));
-});
-</script>
 {% endblock %}

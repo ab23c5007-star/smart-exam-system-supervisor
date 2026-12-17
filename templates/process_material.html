@@ -26,6 +26,7 @@
 </style>
 {% endblock %}
 {% block content %}
+{% if material.subject %}<p><a class="crumb" href="{% url 'teacher_subject' material.subject_id %}">&larr; Back to {{ material.subject.title }}</a></p>{% endif %}
 <a class="crumb" href="{% url 'teacher_dashboard' %}">&larr; Back to Dashboard</a>
 <section class="hero" aria-labelledby="process-title">
     <p class="eyebrow">02 &middot; Lecture processing</p>

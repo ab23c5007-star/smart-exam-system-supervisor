@@ -31,6 +31,19 @@ urlpatterns = [
     path('student-practice/<int:material_id>/', views.student_practice, name='student_practice'),
     path('student-practice/<int:material_id>/results/<slug:token>/pdf/', views.download_student_practice_result, name='download_student_practice_result'),
 
+    path("teacher-subjects/", views.teacher_subjects, name="teacher_subjects"),
+    path("teacher-subjects/<int:subject_id>/", views.teacher_subject, name="teacher_subject"),
+    path("teacher-subjects/<int:subject_id>/search/save/<int:material_id>/",
+         views.save_search_draft, name="save_subject_search_draft"),
+    path("teacher-subjects/<int:subject_id>/upload/", views.upload_material, name="upload_subject_material"),
+
+    path("teacher-subjects/<int:subject_id>/question/<int:draft_id>/", views.review_question, name="review_subject_question"),
+    path("teacher-subjects/<int:subject_id>/exam/<str:action>/", views.subject_exam_setup, name="subject_exam_setup"),
+    path("teacher-subjects/<int:subject_id>/word/<str:version>/", views.subject_exam_export, name="subject_exam_export"),
+    path("teacher-subjects/<int:subject_id>/submissions/", views.subject_exam_submissions, name="subject_exam_submissions"),
+    path("student-exam/", views.student_class_exam, name="student_class_exam"),
+    path("student-exam/result/<int:attempt_id>/pdf/", views.student_class_exam_pdf, name="student_class_exam_pdf"),
+
     # Upload Material
     path('upload-material/', views.upload_material, name='upload_material'),
     path('course-material/<int:material_id>/delete/', views.delete_course_material, name='delete_course_material'),
@@ -53,4 +66,3 @@ urlpatterns = [
     # Generate Questions
     path('generate-questions/<int:material_id>/', views.generate_questions, name='generate_questions'),
 ]
-

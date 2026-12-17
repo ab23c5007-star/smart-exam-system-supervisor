@@ -19,7 +19,23 @@ class Profile(models.Model):
     def __str__(self):
         return self.user.username
 
+class Subject(models.Model):
+    teacher = models.ForeignKey(User, on_delete=models.CASCADE, related_name="exam_subjects")
+    title = models.CharField(max_length=120)
+    preferred_exam_code = models.CharField(max_length=12, blank=True, default="")
+
+    class Meta:
+        ordering = ["title", "pk"]
+        constraints = [models.UniqueConstraint(fields=["teacher", "title"], name="unique_teacher_subject_title")]
+
+    def __str__(self):
+        return self.title
+
+
 class CourseMaterial(models.Model):
+    subject = models.ForeignKey(
+        Subject, on_delete=models.SET_NULL, null=True, blank=True, related_name="lectures"
+    )
 
     teacher = models.ForeignKey(
         User,
@@ -66,6 +82,13 @@ class SavedQuestionDraft(models.Model):
         TRUE_FALSE = "true_false", "True / False"
         ESSAY = "essay", "Short answer"
 
+    class Origin(models.TextChoices):
+        LEGACY = "legacy", "Earlier question"
+        SEMANTIC = "semantic", "Semantic search"
+        GENERATED = "generated", "Question generator"
+        MANUAL = "manual", "Manual entry"
+
+    origin = models.CharField(max_length=10, choices=Origin.choices, default=Origin.LEGACY)
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.DRAFT)
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.ESSAY)
     options = models.JSONField(default=list, blank=True)
@@ -91,4 +114,31 @@ class SavedQuestionDraft(models.Model):
             models.UniqueConstraint(
                 fields=["material", "fingerprint"], name="unique_material_question_draft"
             )
+        ]
+
+
+class SubjectExamSettings(models.Model):
+    course = models.OneToOneField(Subject, on_delete=models.CASCADE, related_name="exam_settings")
+    institution = models.CharField(max_length=120, default="University of Anbar")
+    department = models.CharField(max_length=120, default="Department of Artificial Intelligence")
+    subject = models.CharField(max_length=120)
+    instructor = models.CharField(max_length=120)
+    exam_date = models.DateField()
+    duration_minutes = models.PositiveSmallIntegerField()
+    total_marks = models.DecimalField(max_digits=6, decimal_places=2)
+    access_code = models.CharField(max_length=12, unique=True, null=True, blank=True)
+    published_exam = models.JSONField(default=dict, blank=True)
+
+
+class SubjectExamSubmission(models.Model):
+    exam = models.ForeignKey(SubjectExamSettings, on_delete=models.CASCADE)
+    student = models.ForeignKey(User, on_delete=models.CASCADE)
+    version = models.CharField(max_length=12)
+    answers = models.JSONField(default=dict)
+    result_summary = models.JSONField(default=dict, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["exam", "student", "version"], name="one_subject_exam_submission")
         ]

@@ -1,0 +1,11 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}Exam Submissions{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'teacher_subject' subject.pk %}?tool=review#class-publish">&larr; Back to Review Questions</a>
+<section class="hero"><p class="eyebrow">Teacher workspace</p><h1>{{ subject.title }}: Submissions</h1></section>
+{% for attempt in attempts %}
+<details class="section card"><summary>{{ attempt.student.get_full_name|default:attempt.student.username }} · {{ attempt.submitted_at }}</summary>
+<ol>{% for id, answer in attempt.answers.items %}<li><strong>{{ answer.question }}</strong><p>{{ answer.response|default:"Unanswered" }}</p><p>{% if answer.mark is None %}Manual grading needed{% else %}Marks awarded: {{ answer.mark }}{% endif %}</p></li>{% endfor %}</ol>
+</details>
+{% empty %}<p class="section card">No submissions yet.</p>{% endfor %}
+{% endblock %}

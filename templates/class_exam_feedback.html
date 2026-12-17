@@ -1,0 +1,33 @@
+<section class="section card practice-summary" aria-label="Exam feedback">
+  <h2>Review your answers</h2>
+  {% if result.objective_count %}<p><strong>Score: {{ result.score }} / {{ result.auto_total }}</strong> marks from automatically graded questions.</p>
+  <p>Multiple Choice and True / False: <strong>{{ result.correct_count }} of {{ result.objective_count }} correct.</strong></p>
+  {% else %}<p>No automatically graded questions.</p>{% endif %}
+  <dl class="score-grid">
+    {% if result.objective_count %}
+    <div class="score-card"><dt>Correct answers</dt><dd>{{ result.correct_count }}</dd></div>
+    <div class="score-card to-review"><dt>Incorrect or unanswered</dt><dd>{{ result.incorrect_count|default_if_none:"" }}</dd></div>
+    {% endif %}
+    {% if result.written_count %}<div class="score-card written-review"><dt>Short answers for self-review</dt><dd>{{ result.written_count }}</dd></div>{% endif %}
+  </dl>
+  {% if result.written_count %}<p><strong>Final grade out of {{ result.exam_total }} is pending.</strong> The short answers{% if result.written_total %} are worth {{ result.written_total }} marks and{% endif %} have not been graded.</p>{% endif %}
+  {% if result.review %}
+  <nav aria-label="Questions to review"><h3>Questions to review</h3>
+    <ul class="review-jumps">{% for item in result.review %}<li><a class="btn secondary" href="#answer-review-{{ item.number }}">Question {{ item.number }}</a></li>{% endfor %}</ul>
+  </nav>
+  {% elif result.objective_count %}<p>No errors in the automatically graded questions.</p>{% endif %}
+  <div class="row section">
+    <a class="btn primary" href="{% url 'student_class_exam_pdf' submitted.pk %}">Download Result (PDF)</a>
+    <a class="btn secondary" href="{% url 'student_class_exam_pdf' submitted.pk %}?view=inline">Open PDF in browser</a>
+  </div>
+</section>
+{% for item in result.feedback|default:result.review %}
+<article id="answer-review-{{ item.number }}" class="card practice-card practice-result{% if item.status != 'Correct' %} needs-review{% endif %}" tabindex="-1">
+  <p class="eyebrow">Question {{ item.number }}: {{ item.status }}</p>
+  <h3>{{ item.question }}</h3>
+  <p class="practice-answer"><strong>Your answer:</strong> {{ item.chosen|default:"No answer" }}</p>
+  {% if item.answer %}<p class="practice-answer"><strong>{% if item.written %}Model answer{% else %}Correct answer{% endif %}:</strong> {{ item.answer }}</p>{% endif %}
+  {% if item.correction %}<p class="practice-answer">{{ item.correction }}</p>{% endif %}
+  {% if item.location %}<p class="hint">{{ item.location }}</p>{% endif %}
+</article>
+{% endfor %}

@@ -1,0 +1,10 @@
+<article class="quiz-line">
+      <span class="badge">{{ draft.get_status_display }}</span>
+      <p><strong>{{ draft.question }}</strong></p>
+      {% if draft.options %}<ol type="A">{% for option in draft.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
+      <p><strong>Answer:</strong> {{ draft.answer }}</p>
+      {% if draft.correction %}<p><strong>Correction:</strong> {{ draft.correction }}</p>{% endif %}
+      <p class="source-label">Source chapter: {{ draft.material.title }} · {{ draft.get_origin_display }}</p>
+      {% if draft.source_excerpt %}<details><summary>Supporting excerpt</summary><p>{{ draft.source_excerpt }}</p></details>{% endif %}
+      <p class="subject-bank-tools"><a href="{% url 'review_questions' draft.material_id %}#draft-{{ draft.pk }}">Review in original chapter</a></p>
+    </article>

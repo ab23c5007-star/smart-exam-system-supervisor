@@ -37,6 +37,23 @@ class SavedQuestionDraftTests(TestCase):
         self.assertContains(response, "Save draft")
         return re.search(r'name="draft_token" value="([^"]+)"', response.content.decode()).group(1)
 
+    def test_one_answer_uses_only_its_closed_supporting_excerpt(self):
+        with patch("accounts.views.search_chunks", return_value=["SPIMI: Single-pass in-memory indexing.", self.CHUNK, self.CHUNK]) as search:
+            response = self.client.post(self.search_url, {"question": "What is BSBI?"})
+        search.assert_called_once_with(self.lecture, "What is BSBI?")
+        self.assertContains(response, "Blocked sort-based indexing.")
+        self.assertContains(response, 'class="answer-source"', count=1)
+        self.assertContains(response, '<details class="answer-source">')
+        self.assertContains(response, 'name="draft_token"', count=1)
+        self.assertNotContains(response, "Single-pass in-memory indexing")
+
+    def test_unsupported_question_has_no_answer_or_new_draft(self):
+        with patch("accounts.views.search_chunks", return_value=[self.CHUNK]):
+            response = self.client.post(self.search_url, {"question": "How does BSBI handle invalid records?"})
+        self.assertContains(response, "No supported answer found in this lecture.")
+        self.assertNotContains(response, 'name="draft_token"')
+        self.assertNotContains(response, 'class="answer-source"')
+
     def test_save_and_reopen_after_login(self):
         token = self._token_from_search()
         response = self.client.post(self.save_url, {"draft_token": token}, follow=True)
@@ -47,6 +64,7 @@ class SavedQuestionDraftTests(TestCase):
         draft = SavedQuestionDraft.objects.get(material=self.lecture)
         self.assertIn("Blocked sort-based indexing", draft.answer)
         self.assertEqual(draft.source_excerpt, self.CHUNK)
+        self.assertEqual(draft.origin, SavedQuestionDraft.Origin.SEMANTIC)
         for value in (draft.question, draft.answer, draft.source_excerpt):
             self.assertContains(response, value)
         self.assertNotContains(
@@ -88,3 +106,33 @@ class SavedQuestionDraftTests(TestCase):
         token = self._token_from_search()
         self.assertEqual(client.post(self.save_url, {"draft_token": token}).status_code, 403)
         self.assertFalse(SavedQuestionDraft.objects.exists())
+
+
+    def test_saved_lists_split_by_origin_and_type_but_review_combines_them(self):
+        origin = SavedQuestionDraft.Origin
+        kind = SavedQuestionDraft.Kind
+        rows = (
+            ("Search row", origin.SEMANTIC, kind.ESSAY),
+            ("MCQ row", origin.LEGACY, kind.MCQ),
+            ("TF row", origin.GENERATED, kind.TRUE_FALSE),
+            ("Generated written row", origin.GENERATED, kind.ESSAY),
+            ("Unknown written row", origin.LEGACY, kind.ESSAY),
+        )
+        for i, (question, source, question_kind) in enumerate(rows):
+            SavedQuestionDraft.objects.create(
+                material=self.lecture, question=question, answer="Example", source_excerpt="",
+                origin=source, kind=question_kind, fingerprint=str(i),
+            )
+        search = self.client.get(self.search_url)
+        generate = self.client.get(reverse("generate_questions", args=[self.lecture.pk]))
+        review = self.client.get(reverse("review_questions", args=[self.lecture.pk]))
+        self.assertContains(search, '<details class="answer-source draft-save">')
+        self.assertContains(search, "Search row")
+        self.assertNotContains(generate, "Search row")
+        self.assertNotContains(generate, "Unknown written row")
+        for question, _, _ in rows:
+            self.assertContains(review, question)
+            if question != "Search row":
+                self.assertNotContains(search, question)
+        grouped = {group["kind"]: [q.question for q in group["questions"]] for group in generate.context["saved_groups"]}
+        self.assertEqual(grouped, {kind.MCQ: ["MCQ row"], kind.TRUE_FALSE: ["TF row"], kind.ESSAY: ["Generated written row"]})

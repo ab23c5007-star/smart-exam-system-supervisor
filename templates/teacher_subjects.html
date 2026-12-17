@@ -1,0 +1,20 @@
+{% extends "teacher_workspace_base.html" %}
+{% block title %}My Subjects{% endblock %}
+{% block topnav %}<a class="toplink" href="{% url 'teacher_dashboard' %}">Teacher Dashboard</a>{% endblock %}
+{% block content %}
+<section class="hero"><div class="eyebrow">Teacher workspace</div><h1>My Subjects</h1><p>Group lectures by subject, then generate one batch from the lectures you select.</p></section>
+{% for notice in messages %}<p role="status">{{ notice }}</p>{% endfor %}
+<section class="section card">
+  <h2>Create a subject</h2>
+  <form method="post">{% csrf_token %}
+    <label for="subject-title">Subject name</label>
+    <input id="subject-title" name="title" maxlength="120" placeholder="Information Retrieval" required>
+    <button class="btn primary" type="submit">Create subject</button>
+  </form>
+</section>
+<section class="section card">
+  <h2>Your subjects</h2>
+  <ul>{% for subject in subjects %}<li><a href="{% url 'teacher_subject' subject.pk %}">{{ subject.title }}</a> · {{ subject.lecture_count }} lecture{{ subject.lecture_count|pluralize }}</li>
+  {% empty %}<li>No subjects yet.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

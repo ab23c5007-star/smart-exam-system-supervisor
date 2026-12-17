@@ -26,14 +26,18 @@
 </style>
 {% endblock %}
 {% block content %}
+{% if subject_review %}<a class="crumb" href="{% url 'teacher_subject' subject_review.pk %}">&larr; Back to {{ subject_review.title }}</a>{% else %}
+{% if material.subject %}<p><a class="crumb" href="{% url 'teacher_subject' material.subject_id %}">&larr; Back to {{ material.subject.title }}</a></p>{% endif %}
 <a class="crumb" href="{% url 'semantic_search' material.pk %}#saved-drafts">&larr; Back to Semantic Search</a>
+{% endif %}
 <section class="hero" aria-labelledby="review-title">
   <p class="eyebrow">Teacher workspace / Question review</p>
   <h1 id="review-title">Review Questions</h1>
-  <p><strong>{{ material.title }}</strong></p>
+  <p><strong>{% if subject_review %}{{ subject_review.title }}{% else %}{{ material.title }}{% endif %}</strong></p>
   <p>Compare each question with its source before approving it. Excluding a question does not delete it.</p>
 </section>
 {% for message in messages %}<p class="review-message {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+{% if not subject_review %}
 <section class="card section" id="practice-access" aria-labelledby="practice-access-title">
   <p class="eyebrow">Student practice</p>
   <h2 id="practice-access-title">Practice access</h2>
@@ -59,11 +63,12 @@
     <p class="hint review-actions">No students assigned to this chapter yet.</p>
   {% endif %}
 </section>
+{% endif %}
 <section class="card section" aria-labelledby="review-export">
   <p class="eyebrow">Print or share</p>
   <h2 id="review-export">Exam Details &amp; Word Export</h2>
   <p class="muted">Enter the official subject and instructor names. Both Word copies use these saved details, not the uploaded filename.</p>
-  <form method="post" action="{% url 'save_exam_print_settings' material.pk %}#review-export">
+  <form method="post" action="{{ exam_details_action }}#review-export">
     {% csrf_token %}
     {{ exam_form.non_field_errors }}
     <div class="exam-fields">
@@ -81,7 +86,7 @@
   <div class="exam-exports" id="marks-allocation">
     <h3>Marks per Question</h3>
     <p class="muted">Set the marks for each approved question. Section totals update when saved.</p>
-    <form class="marks-form" method="post" action="{% url 'save_exam_marks' material.pk %}#marks-allocation">
+    <form class="marks-form" method="post" action="{{ exam_marks_action }}#marks-allocation">
       {% csrf_token %}
       {{ marks_form.non_field_errors }}
       {% for kind, title, rows, subtotal in marks_groups %}
@@ -97,11 +102,11 @@
             <p class="hint">No approved {{ title }} questions for this lecture. Approve an existing draft or add a question first.</p>
             <div class="row review-actions">
               <a class="btn secondary" href="#saved-questions">Review saved questions</a>
-              <a class="btn secondary" href="{% url 'generate_questions' material.pk %}">Generate Questions</a>
+              {% if subject_review %}<a class="btn secondary" href="?tool=generate">Generate Questions</a>{% else %}<a class="btn secondary" href="{% url 'generate_questions' material.pk %}">Generate Questions</a>{% endif %}
             </div>
           {% endfor %}
           <div class="row review-actions">
-            <a class="btn secondary" href="{% url 'add_manual_question' material.pk kind %}">Add {{ title }} question</a>
+            {% if not subject_review %}<a class="btn secondary" href="{% url 'add_manual_question' material.pk kind %}">Add {{ title }} question</a>{% endif %}
           </div>
         </fieldset>
       {% endfor %}
@@ -117,10 +122,10 @@
   {% if not exam_settings %}
     <p class="muted">Save the exam details to enable Word downloads once questions are approved.</p>
   {% elif approved_count and not marks_issue %}
-    <p class="muted">{{ approved_count }} approved question{{ approved_count|pluralize }} from this lecture. Re-download both files after changing the details, marks, or approved questions.</p>
+    <p class="muted">{{ approved_count }} approved question{{ approved_count|pluralize }} from this {% if subject_review %}subject{% else %}lecture{% endif %}. Re-download both files after changing the details, marks, or approved questions.</p>
     <div class="row review-actions">
-      <a class="btn primary" href="{% url 'export_review_docx' material.pk 'questions' %}">Student Copy: Questions Only (.docx)</a>
-      <a class="btn secondary" href="{% url 'export_review_docx' material.pk 'answer-key' %}">Teacher Copy: Questions &amp; Answers (.docx)</a>
+      <a class="btn primary" href="{{ exam_questions_url }}">Student Copy: Questions Only (.docx)</a>
+      <a class="btn secondary" href="{{ exam_answers_url }}">Teacher Copy: Questions &amp; Answers (.docx)</a>
     </div>
   {% elif approved_count %}
     <p class="muted">Word downloads appear once each question has marks and the sum matches the exam total.</p>
@@ -130,11 +135,16 @@
   </div>
 </section>
 {% if exam_settings %}<a class="btn secondary section" href="#marks-allocation">Back to Marks per Question</a>{% endif %}
+{% if subject_review %}
+{% include "subject_publish_exam.html" %}
+{% endif %}
 <ul class="review-list" id="saved-questions" aria-label="Saved questions">
 {% for draft in drafts %}
+  {% if subject_review %}{% url 'review_subject_question' subject_review.pk draft.pk as row_action %}{% else %}{% url 'review_question' material.pk draft.pk as row_action %}{% endif %}
   <li class="card review-card {{ draft.status }}" id="draft-{{ draft.pk }}">
     <div class="review-heading"><h2>{{ draft.question }}</h2><span class="badge {{ draft.status }}">{{ draft.get_status_display }}</span></div>
     <p class="eyebrow">{{ draft.get_kind_display }}</p>
+    {% if subject_review %}<p class="hint">Source chapter: {{ draft.material.title }} · {{ draft.get_origin_display }}</p>{% endif %}
     {% if draft.shared_for_practice %}<p class="hint">Shared for practice with assigned students.</p>{% endif %}
     {% if draft.options %}<ol type="A">{% for option in draft.options %}<li>{{ option }}</li>{% endfor %}</ol>{% endif %}
     <p class="eyebrow">Answer</p>
@@ -146,11 +156,11 @@
         <div class="output">{{ draft.source_excerpt }}</div>
       </details>
     {% else %}
-      <p class="hint">Source lecture: {{ material.title }}. Verify this draft against the lecture.</p>
+      <p class="hint">Source lecture: {{ draft.material.title }}. Verify this draft against the lecture.</p>
     {% endif %}
     <details class="review-details">
       <summary>Edit question and answer</summary>
-      <form class="edit-form" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+      <form class="edit-form" method="post" action="{{ row_action }}">
         {% csrf_token %}
         <label for="question-{{ draft.pk }}">Question</label>
         <textarea id="question-{{ draft.pk }}" name="question" rows="2" maxlength="2000" required>{{ draft.question }}</textarea>
@@ -179,7 +189,7 @@
         <button class="btn primary" name="action" value="edit">Save changes</button>
       </form>
     </details>
-    <form class="row review-actions" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+    <form class="row review-actions" method="post" action="{{ row_action }}">
       {% csrf_token %}
       {% if draft.status == "draft" %}
         <button class="btn primary" name="action" value="approve">Approve</button>
@@ -188,8 +198,8 @@
       {% endif %}
       {% if draft.status != "excluded" %}<button class="btn secondary" name="action" value="exclude">Exclude</button>{% endif %}
     </form>
-    {% if draft.status == "approved" %}
-    <form class="row review-actions" method="post" action="{% url 'review_question' material.pk draft.pk %}">
+    {% if draft.status == "approved" and not subject_review %}
+    <form class="row review-actions" method="post" action="{{ row_action }}">
       {% csrf_token %}
       {% if draft.shared_for_practice %}
         <button class="btn secondary" name="action" value="unshare_practice">Remove from student practice</button>
@@ -204,7 +214,7 @@
   <li class="card empty">
     <h2>No saved questions yet</h2>
     <p>Save a question from Semantic Search or Generate Questions, then come back to review it.</p>
-    <a class="btn primary" href="{% url 'semantic_search' material.pk %}">Search this lecture</a>
+    {% if subject_review %}<a class="btn primary" href="?tool=search">Semantic Search</a>{% else %}<a class="btn primary" href="{% url 'semantic_search' material.pk %}">Search this lecture</a>{% endif %}
   </li>
 {% endfor %}
 </ul>
